@@ -1,23 +1,13 @@
-# 🛡️ DLMS Crypto Tool
+# DLMS Crypto Tool - Python
 
-**DLMS Crypto Tool** is a Python package and command-line interface (CLI) utility for encrypting, decrypting, and authenticating DLMS APDU messages. It offers both a modular API for integration into your Python projects and a standalone CLI for quick operations.
+Python library and command-line tool for DLMS/COSEM security suite 0 authenticated encryption and HLS-GMAC authentication.
 
-## ✨ Features
+## Requirements
 
-- **🔒 Encryption:** Encrypts DLMS APDU messages.
-- **🔑 Decryption:** Decrypts APDU messages.
-- **🧾 Authentication:** Generates authentication tags.
-- **💻 CLI Interface:** Use command-line options to perform encryption, decryption, authentication, and key generation.
-- **📁 File I/O Support:** Optionally load input data from files and output results to files.
-- **📝 Verbose Mode:** Provides detailed logging for debugging and traceability.
-- **📚 Documentation:** Detailed docs generated using MkDocs to guide you through using the tool.
-
-## 🚀 Requirements
-
-- Python 3.6 or higher
+- Python 3.14
 - [cryptography](https://pypi.org/project/cryptography/)
 
-## 📦 Installation
+## Installation
 
 Install **DLMS Crypto Tool** from PyPI using pip:
 
@@ -25,91 +15,49 @@ Install **DLMS Crypto Tool** from PyPI using pip:
 pip install dlms_crypto_tool
 ```
 
-Alternatively, clone the repository and install locally:
+## Command-line interface
+All input values are hexadecimal. Output is hexadecimal without labels, so it can be used in scripts.
 
-```
-git clone https://github.com/ric-geek/dlms-encrypt-decrypt-tool.git
-cd dlmscrypto
-pip install .
-```
-
-## How to use it
-
-The package exposes a CLI command called `dlmscli` for easy interaction.
-
-🔑 Generate a Random Encryption Key
-
-```
+```text
 dlmscli key
+dlmscli encrypt <system_title> <frame_counter> <encryption_key> <authentication_key> <apdu>
+dlmscli decrypt <system_title> <frame_counter> <encryption_key> <authentication_key> <ciphertext_and_tag>
+dlmscli auth <system_title> <frame_counter> <encryption_key> <authentication_key> <challenge>
 ```
 
-🔐 Encrypt an APDU Message
+`encrypt` returns the ciphertext followed by a 12-byte authentication tag. `decrypt` verifies that tag before returning the APDU. The system title is 8 bytes, the invocation counter is 4 bytes, and both keys are 16 bytes.
 
-System Title = 5249435249435249\
-Frame Counter = 80000001\
-Encryption Key = 454E4352595054494F4E4B45594B4559\
-Authentication Key = 41555448454E5449434154494F4E4B45\
-APDU = c001810001000060010aff0200
+### Example: authenticated encryption
 
-```
-dlmscli encrypt 5249435249435249 80000001 454E4352595054494F4E4B45594B4559 41555448454E5449434154494F4E4B45 c001810001000060010aff0200
-```
-Result
-```
-Encrypted/Decrypted APDU: 0de63f2331a09aa85e8830f5f3
+This example uses the Green Book, Eighth Edition corrected, Table 40:
+
+```sh
+dlmscli encrypt 4D4D4D0000BC614E 01234567 000102030405060708090A0B0C0D0E0F D0D1D2D3D4D5D6D7D8D9DADBDCDDDEDF C0010000080000010000FF0200
 ```
 
-🔓 Decrypt an APDU Message
+Expected output:
 
-System Title = 5249435249435249\
-Frame Counter = 80000001\
-Encryption Key = 454E4352595054494F4E4B45594B4559\
-Authentication Key = 41555448454E5449434154494F4E4B45\
-APDU = 0de63f2331a09aa85e8830f5f3
-
-```
-dlmscli decrypt 5249435249435249 80000001 454E4352595054494F4E4B45594B4559 41555448454E5449434154494F4E4B45 0de63f2331a09aa85e8830f5f3
-```
-Result
-```
-Encrypted/Decrypted APDU: c001810001000060010aff0200
+```text
+411312ff935a47566827c467bc7d825c3be4a77c3fcc056b6b
 ```
 
-🔎 Authenticate an APDU Message
+### File input and output
 
-System Title = 5249435249435249\
-Frame Counter = 00000001\
-Encryption Key = 454E4352595054494F4E4B45594B4559\
-Authentication Key = 41555448454E5449434154494F4E4B45\
-APDU = 0de63f2331a09aa85e8830f5f3
-```
-dlmscli auth 5249435249435249 00000001 454E4352595054494F4E4B45594B4559 41555448454E5449434154494F4E4B45 0de63f2331a09aa85e8830f5f3
-```
-Result
-```
-TAG: 62d423292e0fe5320370881d
+`encrypt` and `decrypt` accept `--infile` instead of the final positional input. `encrypt`, `decrypt`, and `auth` accept `--outfile`. Files contain plain hexadecimal text.
+
+## Python API
+
+```python
+from dlms_crypto_tool.crypto import encrypt_apdu, decrypt_apdu, auth_apdu
 ```
 
-```
-Contributions are welcome! To contribute:
+The functions accept hexadecimal strings and return lowercase hexadecimal strings. Invalid input raises `TypeError` or `ValueError`; an invalid authentication tag raises `cryptography.exceptions.InvalidTag`.
 
-1. Fork the repository.
+## Security
 
-2. Create a new branch for your changes.
+Never reuse the same system title and invocation counter with the same encryption key. Keep encryption and authentication keys secret.
 
-3. Write tests for your modifications.
+## License
 
-4. Submit a pull request with a detailed explanation of your changes.
-```
-
-## 📜 License
-
-This project is licensed under the GNU General Public License v3.0
-
-## 🙏 Acknowledgments
-
-Special thanks to the [cryptography](https://github.com/pyca/cryptography) team for providing an excellent library.
-
-
-
+GPL-3.0-only. See `LICENSE`.
 
