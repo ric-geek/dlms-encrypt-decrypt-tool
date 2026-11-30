@@ -1,19 +1,17 @@
 [build-system]
-requires = ["setuptools>=42", "wheel"]
-build-backend = "setuptools.build_meta"
+requires = ["uv_build>=0.13.10,<0.14"]
+build-backend = "uv_build"
 
 [project]
 name = "dlms_crypto_tool"
-version = "0.0.1"
-description = "A tool for encrypting, decrypting, and authenticating DLMS APDU messages."
+version = "0.1.0"
+description = "Encryption and authentication for DLMS/COSEM APDUs"
 readme = "README.md"
-license = { file = "LICENSE" }
-authors = [
-  { name = "ricgeek", email = "solidkind@gmail.com" }
-]
-requires-python = ">=3.6"
+requires-python = ">=3.14,<3.15"
+license = "GPL-3.0-only"
+license-files = ["LICENSE"]
 dependencies = [
-    "cryptography"
+    "cryptography>=48",
 ]
 
 [project.scripts]

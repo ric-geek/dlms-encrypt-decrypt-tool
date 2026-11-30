@@ -4,7 +4,7 @@
 
 |  Language  | Directory |   Build tool   |   Status    |  Statistics                                            |
 |------------|-----------|----------------|-------------|--------------------------------------------------------|
-|🐍 Python   | `python/` | setuptools     |   Stable    | [![Downloads](https://pepy.tech/badge/dlms-crypto-tool)](https://pepy.tech/project/dlms-crypto-tool) |
+|🐍 Python   | `python/` |    uv          |   Stable    | [![Downloads](https://pepy.tech/badge/dlms-crypto-tool)](https://pepy.tech/project/dlms-crypto-tool) |
 | <img src="https://raw.githubusercontent.com/github/explore/main/topics/nodejs/nodejs.png" alt="Node.js logo" width="20"/>Node.js    | `js/`     | npm            |   Stable    | ![npm](https://img.shields.io/npm/dt/dlms-crypto-tool) |
 | C#         | `csharp/` | .NET CLI       |   Stable    |                                                        |
 |☕ Java     | `java/`   | Gradle         |   Stable    |                                                        |
