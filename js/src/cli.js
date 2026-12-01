@@ -1,0 +1,103 @@
+#!/usr/bin/env node
+"use strict";
+
+const crypto = require("node:crypto");
+const fs = require("node:fs");
+const { parseArgs } = require("node:util");
+const { version } = require("../package.json");
+const { encryptAPDU, decryptAPDU, authAPDU } = require("./crypto");
+
+function usage() {
+    return [
+        "Usage:",
+        "  dlmscli key",
+        "  dlmscli encrypt <system_title> <frame_counter> <encryption_key> <authentication_key> [apdu] [--infile <path>] [--outfile <path>]",
+        "  dlmscli decrypt <system_title> <frame_counter> <encryption_key> <authentication_key> [ciphertext_and_tag] [--infile <path>] [--outfile <path>]",
+        "  dlmscli auth <system_title> <frame_counter> <encryption_key> <authentication_key> <challenge> [--outfile <path>]",
+    ].join("\n");
+}
+
+function readInput(value, infile) {
+    if (infile !== undefined) {
+        if (value !== undefined) {
+            throw new Error("provide either an APDU or --infile, not both");
+        }
+        return fs.readFileSync(infile, "utf8").trim();
+    }
+
+    if (value === undefined) {
+        throw new Error("provide an APDU or --infile");
+    }
+
+    return value;
+}
+
+function main(argv = process.argv.slice(2)) {
+    try {
+        if (argv.includes("--help") || argv.includes("-h")) {
+            console.log(usage());
+            return 0;
+        }
+
+        if (argv.includes("--version") || argv.includes("-V")) {
+            console.log(version);
+            return 0;
+        }
+
+        const command = argv[0];
+        const { values, positionals } = parseArgs({
+            args: argv.slice(1),
+            options: {
+                infile: { type: "string" },
+                outfile: { type: "string" },
+            },
+            allowPositionals: true,
+            strict: true,
+        });
+
+        let result;
+
+        if (command === "key") {
+            if (positionals.length !== 0 || values.infile || values.outfile) {
+                throw new Error("key does not accept arguments or file options");
+            }
+            result = crypto.randomBytes(16).toString("hex");
+        } else if (command === "encrypt" || command === "decrypt") {
+            if (positionals.length < 4 || positionals.length > 5) {
+                throw new Error(`${command} requires four parameters and an APDU or --infile`);
+            }
+
+            const [title, counter, encryptionKey, authenticationKey, value] = positionals;
+            const input = readInput(value, values.infile);
+
+            result = command === "encrypt"
+                ? encryptAPDU(title, counter, encryptionKey, authenticationKey, input)
+                : decryptAPDU(title, counter, encryptionKey, authenticationKey, input);
+        } else if (command === "auth") {
+            if (positionals.length !== 5 || values.infile) {
+                throw new Error("auth requires four parameters and a challenge");
+            }
+
+            result = authAPDU(...positionals);
+        } else {
+            throw new Error(`unknown command: ${command ?? "(none)"}`);
+        }
+
+        if (values.outfile !== undefined) {
+            fs.writeFileSync(values.outfile, `${result}\n`, "utf8");
+        } else {
+            console.log(result);
+        }
+
+        return 0;
+    } catch (error) {
+        console.error(`Error: ${error.message}`);
+        return 1;
+    }
+}
+
+if (require.main === module) {
+    process.exitCode = main();
+}
+
+module.exports = { main };

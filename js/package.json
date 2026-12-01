@@ -1,33 +1,25 @@
 {
   "name": "dlms-crypto-tool",
-  "version": "0.0.1",
-  "description": "A Node.js tool for encrypting, decrypting, authenticating DLMS APDU messages, and generate encryption key",
-  "main": "lib/dlmsCryptoTool.js",
-  "bin": {
-    "dlmscli": "./bin/dlmscli.js"
-  },
-  "scripts": {
-    "test": "mocha"
-  },
-  "keywords": [
-    "DLMS",
-    "AES-GCM",
-    "encryption",
-    "decryption",
-    "authentication",
-    "crypto"
-  ],
+  "version": "0.1.0",
+  "description": "DLMS/COSEM security suite 0 authenticated encryption and HLS-GMAC for Node.js",
   "repository": {
     "type": "git",
-    "url": "https://github.com/ric-geek/dlms-encrypt-decrypt-tool.git"
+    "url": "git+https://github.com/ric-geek/dlms-encrypt-decrypt-tool.git",
+    "directory": "js"
   },
-  "author": "ric-geek",
-  "license": "LGPL-3.0-only",
-  "private": false,
-  "dependencies": {
-    "commander": "^13.1.0"
+  "main": "./src/crypto.js",
+  "bin": {
+    "dlmscli": "./src/cli.js"
   },
-  "devDependencies": {
-    "mocha": "^11.1.0"
-  }
+  "files": [
+    "src/",
+    "LICENSE"
+  ],
+  "scripts": {
+    "test": "node --test"
+  },
+  "engines": {
+    "node": ">=24"
+  },
+  "license": "GPL-3.0-only"
 }

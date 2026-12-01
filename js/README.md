@@ -1,122 +1,80 @@
-# 🛡️ DLMS Crypto Tool
+# DLMS Crypto Tool for Node.js
 
-**DLMS Crypto Tool** is a Node.js package and command-line interface (CLI) utility for encrypting, decrypting, generate encryption key, and authenticating DLMS APDU messages.
+A Node.js library and command-line tool for DLMS/COSEM security suite 0 authenticated encryption and HLS-GMAC authentication.
 
-## ✨ Features
+## Requirements
 
-- **🔒 Encryption:** Encrypts DLMS APDU messages.
-- **🔑 Decryption:** Decrypts APDU messages.
-- **🧾 Authentication:** Generates authentication tags.
-- **💻 CLI Interface:** Interact with the tool via a command‑line utility (`dlmscli`).
-- **📁 File I/O Support:** Optionally load input data from files and output results to files.
-- **📝 Verbose Mode:** Provides detailed logging for debugging and traceability.
-- **✅ Well-Tested:** Unit tests are provided with Mocha to ensure core functionality.
+- Node.js 24 or newer
 
-## 🚀 Requirements
+The package has no external runtime dependencies.
 
-- Node.js vs23.11.0 (tested only with this version)
-- [Commander](https://www.npmjs.com/package/commander)
-- [Mocha](https://mochajs.org/) if you want run Unit tests
-- npm (comes with Node.js)
+## Installation
 
-## 📦 Installation
+Install the CLI globally:
 
-You can install the package globally from npm to get the CLI:
-
-```
-npm install -g dlms_crypto_tool
+```sh
+npm install -g dlms-crypto-tool
 ```
 
-Or install it as a dependecy in your project:
+Or install the library in a Node.js project:
 
+```sh
+npm install dlms-crypto-tool
 ```
-npm install dlms_crypto_tool
-```
 
-## How to use it
+## Command-line interface
 
-The package provide a CLI command called `dlmscli`.
+All input values are hexadecimal. Results are printed as lowercase hexadecimal without labels.
 
-🔑 Generate a Random Encryption Key
-
-```
+```text
 dlmscli key
+dlmscli encrypt <system_title> <frame_counter> <encryption_key> <authentication_key> [apdu] [--infile <path>] [--outfile <path>]
+dlmscli decrypt <system_title> <frame_counter> <encryption_key> <authentication_key> [ciphertext_and_tag] [--infile <path>] [--outfile <path>]
+dlmscli auth <system_title> <frame_counter> <encryption_key> <authentication_key> <challenge> [--outfile <path>]
 ```
 
-🔐 Encrypt an APDU Message
+`key` generates a random 16-byte encryption key. `encrypt` returns ciphertext followed by a 12-byte authentication tag. `decrypt` verifies the tag before returning the APDU. `auth` returns a 12-byte HLS-GMAC tag.
 
-System Title = 5249435249435249\
-Frame Counter = 80000001\
-Encryption Key = 454E4352595054494F4E4B45594B4559\
-Authentication Key = 41555448454E5449434154494F4E4B45\
-APDU = c001810001000060010aff0200
+The system title must be 8 bytes, the frame counter 4 bytes, and each key 16 bytes. The challenge must contain 8–64 bytes.
 
-```
-dlmscli encrypt 5249435249435249 80000001 454E4352595054494F4E4B45594B4559 41555448454E5449434154494F4E4B45 c001810001000060010aff0200
-```
-*Tip:* Use --infile &lt;path&gt; to load input from a file and --outfile &lt;path&gt; to save the output
+For `encrypt` and `decrypt`, use either the final positional input or `--infile`, not both. `--outfile` writes the hexadecimal result to a UTF-8 text file.
 
-🔓 Decrypt an APDU Message
+### Example: authenticated encryption
 
-System Title = 5249435249435249\
-Frame Counter = 80000001\
-Encryption Key = 454E4352595054494F4E4B45594B4559\
-Authentication Key = 41555448454E5449434154494F4E4B45\
-APDU = 0de63f2331a09aa85e8830f5f3
+This example uses Table 40 of the corrected Green Book, Eighth Edition:
 
-```
-dlmscli decrypt 5249435249435249 80000001 454E4352595054494F4E4B45594B4559 41555448454E5449434154494F4E4B45 0de63f2331a09aa85e8830f5f3
-```
-Result
-```
-Encrypted/Decrypted APDU: c001810001000060010aff0200
+```sh
+dlmscli encrypt 4D4D4D0000BC614E 01234567 000102030405060708090A0B0C0D0E0F D0D1D2D3D4D5D6D7D8D9DADBDCDDDEDF C0010000080000010000FF0200
 ```
 
-🔎 Authenticate an APDU Message
+Expected output:
 
-System Title = 5249435249435249\
-Frame Counter = 00000001\
-Encryption Key = 454E4352595054494F4E4B45594B4559\
-Authentication Key = 41555448454E5449434154494F4E4B45\
-APDU = 0de63f2331a09aa85e8830f5f3
-```
-dlmscli auth 5249435249435249 00000001 454E4352595054494F4E4B45594B4559 41555448454E5449434154494F4E4B45 0de63f2331a09aa85e8830f5f3
-```
-Result
-```
-TAG: 62d423292e0fe5320370881d
+```text
+411312ff935a47566827c467bc7d825c3be4a77c3fcc056b6b
 ```
 
-## 🧪 Running Tests
+## JavaScript API
 
-To run unit test using Mocha, follow these steps:
-
-1. Clone the repository and install the development dependencies:
-
-```
-git clone https://github.com/YourUsername/dlms-crypto-tool.git
-cd dlms-crypto-tool
-npm install
-```
-2. Run tests:
-
+```js
+const {
+  encryptAPDU,
+  decryptAPDU,
+  authAPDU,
+} = require("dlms-crypto-tool");
 ```
 
+Each function accepts hexadecimal strings and returns lowercase hexadecimal. Invalid input throws an error; decryption also throws if authentication fails.
+
+## Tests
+
+From the `js` directory:
+
+```sh
 npm test
 ```
 
-## 🤝 Contributing
+The tests cover the authenticated encryption vector in Table 40 and the client and server HLS-GMAC vectors in Table 43 of the corrected Green Book, Eighth Edition.
 
-Contributions are welcome! To contribute:
+## License
 
-1. Fork the repository.
-
-2. Create a new branch for your changes.
-
-3. Write tests for your modifications.
-
-4. Submit a pull request with a detailed explanation of your changes.
-
-## 📜 License
-
-This project is licensed under the GNU General Public License v3.0
+GPL-3.0-only. See `LICENSE`.
