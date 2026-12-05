@@ -1,87 +1,63 @@
-# 🛡️ DLMS Crypto Tool
+# DLMS Crypto Tool for Java
 
-**DLMS Crypto Tool** is a Java command-line interface (CLI) utility for encrypting, decrypting, and authenticating DLMS APDU messages.
+A Java 25 library and command-line tool for DLMS/COSEM security suite 0 authenticated encryption and HLS-GMAC authentication. The executable JAR runs on Windows, Linux and macOS with a compatible Java runtime.
 
-## ✨ Features
+## Build and test
 
-- **🔒 Encryption:** Encrypts DLMS APDU messages.
-- **🔑 Decryption:** Decrypts APDU messages.
-- **🧾 Authentication:** Generates authentication tags.
-- **💻 CLI Interface:** Use command-line options to perform encryption, decryption, authentication, and key generation.
+From the `java/` directory, run:
 
-## 🚀 Requirements
+### Windows
 
-- Java 21
-
-## How to use it
-
-The package exposes a CLI command called `dlmscli` for easy interaction.
-
-🔑 Generate a Random Encryption Key
-
-```
-java -jar dlms_crypto_tool.jar key
+```powershell
+.\gradlew.bat :app:build
 ```
 
-🔐 Encrypt an APDU Message
+### Linux and macOS
 
-System Title = 5249435249435249\
-Frame Counter = 80000001\
-Encryption Key = 454E4352595054494F4E4B45594B4559\
-Authentication Key = 41555448454E5449434154494F4E4B45\
-APDU = c001810001000060010aff0200
-
-```
-java -jar dlms_crypto_tool.jar encrypt 5249435249435249 80000001 454E4352595054494F4E4B45594B4559 41555448454E5449434154494F4E4B45 c001810001000060010aff0200
-```
-Result
-```
-Encrypted/Decrypted APDU: 0de63f2331a09aa85e8830f5f3
+```sh
+./gradlew :app:build
 ```
 
-🔓 Decrypt an APDU Message
+The build produces `app/build/libs/dlms-crypto-tool-java-0.1.0.jar`. The JAR has no external runtime dependencies.
 
-System Title = 5249435249435249\
-Frame Counter = 80000001\
-Encryption Key = 454E4352595054494F4E4B45594B4559\
-Authentication Key = 41555448454E5449434154494F4E4B45\
-APDU = 0de63f2331a09aa85e8830f5f3
+The tests cover authenticated encryption and decryption from Table 40 of the corrected Green Book, Eighth Edition; client and server HLS-GMAC from Table 43; and rejection of a modified authentication tag.
 
-```
-java -jar dlms_crypto_tool.jar decrypt 5249435249435249 80000001 454E4352595054494F4E4B45594B4559 41555448454E5449434154494F4E4B45 0de63f2331a09aa85e8830f5f3
-```
-Result
-```
-Encrypted/Decrypted APDU: c001810001000060010aff0200
-```
+## Command-line interface
 
-🔎 Authenticate an APDU Message
+All input values are hexadecimal. Results are printed as lowercase hexadecimal without labels.
 
-System Title = 5249435249435249\
-Frame Counter = 00000001\
-Encryption Key = 454E4352595054494F4E4B45594B4559\
-Authentication Key = 41555448454E5449434154494F4E4B45\
-APDU = 0de63f2331a09aa85e8830f5f3
-```
-java -jar dlms_crypto_tool.jar auth 5249435249435249 00000001 454E4352595054494F4E4B45594B4559 41555448454E5449434154494F4E4B45 0de63f2331a09aa85e8830f5f3
-```
-Result
-```
-TAG: 62d423292e0fe5320370881d
+```text
+java -jar dlms-crypto-tool-java-0.1.0.jar key
+java -jar dlms-crypto-tool-java-0.1.0.jar encrypt <system_title> <frame_counter> <encryption_key> <authentication_key> [apdu] [--infile <path>] [--outfile <path>]
+java -jar dlms-crypto-tool-java-0.1.0.jar decrypt <system_title> <frame_counter> <encryption_key> <authentication_key> [ciphertext_and_tag] [--infile <path>] [--outfile <path>]
+java -jar dlms-crypto-tool-java-0.1.0.jar auth <system_title> <frame_counter> <encryption_key> <authentication_key> <challenge> [--outfile <path>]
+java -jar dlms-crypto-tool-java-0.1.0.jar --help
 ```
 
+`key` generates a random 16-byte key. `encrypt` returns ciphertext followed by a 12-byte authentication tag. `decrypt` verifies the tag before returning the APDU. `auth` returns a 12-byte HLS-GMAC tag.
+
+The system title must be 8 bytes, the frame counter 4 bytes, and each key 16 bytes. The challenge must contain 8–64 bytes. For `encrypt` and `decrypt`, provide either the final positional input or `--infile`, which reads hexadecimal text from a UTF-8 file. `--outfile` writes the result to a UTF-8 text file.
+
+Never reuse the same system title and frame counter with the same encryption key for encryption.
+
+### Green Book example
+
+Run this command from the `java/` directory after building:
+
+```powershell
+java -jar .\app\build\libs\dlms-crypto-tool-java-0.1.0.jar encrypt 4D4D4D0000BC614E 01234567 000102030405060708090A0B0C0D0E0F D0D1D2D3D4D5D6D7D8D9DADBDCDDDEDF C0010000080000010000FF0200
 ```
-Contributions are welcome! To contribute:
 
-1. Fork the repository.
+Expected output:
 
-2. Create a new branch for your changes.
-
-3. Write tests for your modifications.
-
-4. Submit a pull request with a detailed explanation of your changes.
+```text
+411312ff935a47566827c467bc7d825c3be4a77c3fcc056b6b
 ```
 
-## 📜 License
+## Java API
 
-This project is licensed under the GNU General Public License v3.0
+`io.github.ricgeek.dlmscrypto.DlmsCrypto` provides `generateKey`, `encryptApdu`, `decryptApdu`, and `authApdu`. Cryptographic methods accept hexadecimal strings and return lowercase hexadecimal strings. Invalid input raises `IllegalArgumentException`; cryptographic failures raise `GeneralSecurityException`.
+
+## License
+
+This project is licensed under GPL-3.0-only. See the repository's root `LICENSE`.
