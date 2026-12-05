@@ -1,9 +1,11 @@
-name: Build release assets
+name: Validate and build release assets
 
 on:
   push:
     branches: [dev]
     tags: ['v*']
+  pull_request:
+    branches: [master]
 
 permissions:
   contents: read
@@ -34,6 +36,7 @@ jobs:
           name: java-release
           path: dist/dlms-crypto-tool-java-0.1.0.zip
           if-no-files-found: error
+          retention-days: 3
 
   csharp-windows:
     runs-on: windows-2025
@@ -62,6 +65,7 @@ jobs:
           name: csharp-windows-release
           path: dist/dlms-crypto-tool-csharp-0.1.0-win-x64.zip
           if-no-files-found: error
+          retention-days: 3
 
   csharp-linux:
     runs-on: ubuntu-24.04
@@ -97,6 +101,7 @@ jobs:
           name: csharp-linux-release
           path: dist/dlms-crypto-tool-csharp-0.1.0-linux-x64.tar.gz
           if-no-files-found: error
+          retention-days: 3
 
   python:
     runs-on: ubuntu-24.04
@@ -121,6 +126,7 @@ jobs:
           name: python-release
           path: dist/python/*
           if-no-files-found: error
+          retention-days: 3
 
   node:
     runs-on: ubuntu-24.04
@@ -145,3 +151,4 @@ jobs:
           name: node-release
           path: dist/node/*.tgz
           if-no-files-found: error
+          retention-days: 3
