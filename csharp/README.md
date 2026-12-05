@@ -1,6 +1,6 @@
 # DLMS Crypto Tool for C#
 
-A .NET 10 library and command-line tool for DLMS/COSEM security suite 0 authenticated encryption and HLS-GMAC authentication. The prebuilt CLI is distributed for Windows x64.
+A .NET 10 library and command-line tool for DLMS/COSEM security suite 0 authenticated encryption and HLS-GMAC authentication. The prebuilt CLI is distributed for Windows x64 and Linux x64.
 
 ## Build and test
 
@@ -19,11 +19,23 @@ The test project checks authenticated encryption and decryption against Table 40
 dotnet publish .\src\DlmsCli\DlmsCli.csproj -c Release -r win-x64 --self-contained true -p:PublishSingleFile=true -p:PublishTrimmed=false -p:IncludeNativeLibrariesForSelfExtract=true -p:DebugType=None -o .\build\win-x64
 ```
 
-The executable is `build\win-x64\dlmscli.exe`. It includes the .NET runtime, so the published CLI does not require a separate .NET installation. The `build/` directory is ignored by Git.
+The executable is `build\win-x64\dlmscli.exe`.
+
+## Publish for Linux x64
+
+```sh
+dotnet publish ./src/DlmsCli/DlmsCli.csproj -c Release -r linux-x64 --self-contained true -p:PublishSingleFile=true -p:PublishTrimmed=false -p:IncludeNativeLibrariesForSelfExtract=true -p:DebugType=None -o ./build/linux-x64
+```
+
+The executable is `build/linux-x64/dlmscli`. Run it as `./build/linux-x64/dlmscli` from this directory.
+
+Both published executables include the .NET runtime, so a separate .NET installation is not required to run them. The `build/` directory is ignored by Git.
 
 ## Command-line interface
 
 All input values are hexadecimal. Results are printed as lowercase hexadecimal without labels.
+
+The commands below show the Windows executable name. On Linux, use `dlmscli` instead of `dlmscli.exe`.
 
 ```text
 dlmscli.exe key
