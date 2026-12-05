@@ -7,7 +7,7 @@ url='https://github.com/ric-geek/dlms-encrypt-decrypt-tool'
 license=('GPL-3.0-only')
 depends=('glibc' 'gcc-libs' 'openssl')
 makedepends=('cmake' 'gcc' 'git')
-source=("dlms-encrypt-decrypt-tool::git+https://github.com/ric-geek/dlms-encrypt-decrypt-tool.git#tag=v${pkgver}")
+source=("dlms-encrypt-decrypt-tool::git+https://github.com/ric-geek/dlms-encrypt-decrypt-tool.git#tag=cpp-v${pkgver}")
 sha256sums=('SKIP')
 
 build() {

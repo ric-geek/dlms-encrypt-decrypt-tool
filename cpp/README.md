@@ -47,7 +47,7 @@ The package is written to `package-debian/`. Its runtime dependencies are detect
 
 ### Arch Linux package
 
-The `cpp/packaging/arch/PKGBUILD` builds the package from the repository's `v0.1.0` release tag. Once that tag is available, run from the repository root:
+The `cpp/packaging/arch/PKGBUILD` builds the package from the `cpp-v0.1.0` tag. Once that tag is available, run from the repository root:
 
 ```sh
 cd cpp/packaging/arch
