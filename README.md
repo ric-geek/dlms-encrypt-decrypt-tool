@@ -14,6 +14,4 @@ DLMS/COSEM security suite 0 encryption and HLS-GMAC authentication tools.
 
 Each directory contains build, installation, and usage instructions in its README.
 
-GitHub download badges count individual assets in the planned `v0.1.0` release. They will show counts once that release and its assets are published; they exclude earlier releases.
-
 C# and C++ icons are provided by [Devicon](https://github.com/devicons/devicon) under its [MIT license](https://github.com/devicons/devicon/blob/master/LICENSE). The names and logos identify the respective technologies and do not imply endorsement.
