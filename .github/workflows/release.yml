@@ -49,6 +49,7 @@ jobs:
       - name: Package
         shell: pwsh
         run: |
+          $ErrorActionPreference = 'Stop'
           New-Item -ItemType Directory -Force -Path staging/csharp-win, dist | Out-Null
           Copy-Item csharp/build/win-x64/dlmscli.exe staging/csharp-win/
           Copy-Item csharp/README.md staging/csharp-win/README.md
@@ -95,4 +96,52 @@ jobs:
         with:
           name: csharp-linux-release
           path: dist/dlms-crypto-tool-csharp-0.1.0-linux-x64.tar.gz
+          if-no-files-found: error
+
+  python:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: '3.14'
+      - uses: astral-sh/setup-uv@v10.4.2
+        with:
+          version: '0.13.10'
+      - name: Install and test
+        working-directory: python
+        run: |
+          uv pip install --system -e .
+          python -m unittest discover -s tests -v
+      - name: Build wheel and source archive
+        working-directory: python
+        run: uv build --out-dir ../dist/python
+      - uses: actions/upload-artifact@v4
+        with:
+          name: python-release
+          path: dist/python/*
+          if-no-files-found: error
+
+  node:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: '24'
+          package-manager-cache: false
+      - name: Install and test
+        working-directory: js
+        run: |
+          npm ci --ignore-scripts --no-audit --no-fund
+          npm test
+      - name: Build npm package
+        working-directory: js
+        run: |
+          mkdir -p ../dist/node
+          npm pack --pack-destination ../dist/node
+      - uses: actions/upload-artifact@v4
+        with:
+          name: node-release
+          path: dist/node/*.tgz
           if-no-files-found: error
