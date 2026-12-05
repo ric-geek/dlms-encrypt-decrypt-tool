@@ -1,0 +1,98 @@
+name: Build release assets
+
+on:
+  push:
+    branches: [dev]
+    tags: ['v*']
+
+permissions:
+  contents: read
+
+jobs:
+  java:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: '25'
+      - name: Build and test
+        working-directory: java
+        run: ./gradlew :app:build
+      - name: Package
+        run: |
+          mkdir -p staging/java dist
+          cp java/app/build/libs/dlms-crypto-tool-java-0.1.0.jar staging/java/
+          cp java/README.md staging/java/README.md
+          cp LICENSE staging/java/LICENSE
+          cd staging/java
+          python3 -m zipfile -c ../../dist/dlms-crypto-tool-java-0.1.0.zip \
+            dlms-crypto-tool-java-0.1.0.jar README.md LICENSE
+      - uses: actions/upload-artifact@v4
+        with:
+          name: java-release
+          path: dist/dlms-crypto-tool-java-0.1.0.zip
+          if-no-files-found: error
+
+  csharp-windows:
+    runs-on: windows-2025
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-dotnet@v6
+        with:
+          dotnet-version: '10.0.x'
+      - name: Test
+        run: dotnet test csharp/DlmsCryptoTool.slnx --configuration Release
+      - name: Publish
+        run: dotnet publish csharp/src/DlmsCli/DlmsCli.csproj -c Release -r win-x64 --self-contained true -p:PublishSingleFile=true -p:PublishTrimmed=false -p:IncludeNativeLibrariesForSelfExtract=true -p:DebugType=None -o csharp/build/win-x64
+      - name: Package
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force -Path staging/csharp-win, dist | Out-Null
+          Copy-Item csharp/build/win-x64/dlmscli.exe staging/csharp-win/
+          Copy-Item csharp/README.md staging/csharp-win/README.md
+          Copy-Item LICENSE staging/csharp-win/LICENSE
+          $notice = Join-Path $env:USERPROFILE '.nuget\packages\bouncycastle.cryptography\2.7.0\LICENSE.md'
+          Copy-Item $notice staging/csharp-win/BOUNCYCASTLE-LICENSE.md
+          Compress-Archive -Path staging/csharp-win/* -DestinationPath dist/dlms-crypto-tool-csharp-0.1.0-win-x64.zip
+      - uses: actions/upload-artifact@v4
+        with:
+          name: csharp-windows-release
+          path: dist/dlms-crypto-tool-csharp-0.1.0-win-x64.zip
+          if-no-files-found: error
+
+  csharp-linux:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-dotnet@v6
+        with:
+          dotnet-version: '10.0.x'
+      - name: Test
+        run: dotnet test csharp/DlmsCryptoTool.slnx --configuration Release
+      - name: Publish
+        run: dotnet publish csharp/src/DlmsCli/DlmsCli.csproj -c Release -r linux-x64 --self-contained true -p:PublishSingleFile=true -p:PublishTrimmed=false -p:IncludeNativeLibrariesForSelfExtract=true -p:DebugType=None -o csharp/build/linux-x64
+      - name: Test published executable
+        run: |
+          result=$(csharp/build/linux-x64/dlmscli encrypt \
+            4D4D4D0000BC614E 01234567 \
+            000102030405060708090A0B0C0D0E0F \
+            D0D1D2D3D4D5D6D7D8D9DADBDCDDDEDF \
+            C0010000080000010000FF0200)
+          test "$result" = "411312ff935a47566827c467bc7d825c3be4a77c3fcc056b6b"
+      - name: Package
+        run: |
+          mkdir -p staging/csharp-linux dist
+          cp csharp/build/linux-x64/dlmscli staging/csharp-linux/
+          cp csharp/README.md staging/csharp-linux/README.md
+          cp LICENSE staging/csharp-linux/LICENSE
+          cp "$HOME/.nuget/packages/bouncycastle.cryptography/2.7.0/LICENSE.md" \
+            staging/csharp-linux/BOUNCYCASTLE-LICENSE.md
+          tar -czf dist/dlms-crypto-tool-csharp-0.1.0-linux-x64.tar.gz \
+            -C staging/csharp-linux .
+      - uses: actions/upload-artifact@v4
+        with:
+          name: csharp-linux-release
+          path: dist/dlms-crypto-tool-csharp-0.1.0-linux-x64.tar.gz
+          if-no-files-found: error
