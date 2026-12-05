@@ -9,7 +9,7 @@ A C++20 library and command-line tool for DLMS/COSEM security suite 0 authentica
 - OpenSSL 3 or newer (`libcrypto`)
 - vcpkg for the Windows/MSVC build
 
-The project has been built and tested on Windows x64 with MSVC. Linux builds and Debian packages are planned for a later step.
+The project has been built and tested on Windows x64 with MSVC and MinGW, and on Ubuntu 26, Debian 13, and Arch Linux x86_64. Debian and Arch Linux packages have also been built and tested on their respective systems.
 
 ## Build with CLion and MSVC
 
@@ -20,6 +20,42 @@ The project has been built and tested on Windows x64 with MSVC. Linux builds and
 5. Run `dlms_crypto_tests`, or run `ctest --test-dir <build-directory> --output-on-failure` if CTest is available in your terminal.
 
 The CMake project uses `OpenSSL::Crypto` and does not require a separate Visual Studio project file.
+
+## Build on Linux
+
+Install a C++20 compiler, CMake 3.25 or newer, and OpenSSL development files. From the repository root, run:
+
+```sh
+cmake -S cpp -B cpp/build/linux-release -DCMAKE_BUILD_TYPE=Release
+cmake --build cpp/build/linux-release --parallel
+ctest --test-dir cpp/build/linux-release --output-on-failure
+```
+
+### Debian package
+
+On Debian or Ubuntu, install the `file` utility as well as the build requirements. To build a package for the system on which you are running:
+
+```sh
+cmake -S cpp -B cpp/build/linux-deb -DCMAKE_BUILD_TYPE=Release -DDLMS_ENABLE_DEB=ON
+cmake --build cpp/build/linux-deb --parallel
+ctest --test-dir cpp/build/linux-deb --output-on-failure
+cd cpp/build/linux-deb
+cpack -G DEB -B package-debian
+```
+
+The package is written to `package-debian/`. Its runtime dependencies are detected on the build system, so build it separately on each target distribution.
+
+### Arch Linux package
+
+The `cpp/packaging/arch/PKGBUILD` builds the package from the repository's `v0.1.0` release tag. Once that tag is available, run from the repository root:
+
+```sh
+cd cpp/packaging/arch
+makepkg -s
+sudo pacman -U ./dlms-crypto-tool-0.1.0-1-x86_64.pkg.tar.zst
+```
+
+Run `makepkg` as a regular user. The package installs `dlmscli` under `/usr/bin`.
 
 ## Command-line interface
 

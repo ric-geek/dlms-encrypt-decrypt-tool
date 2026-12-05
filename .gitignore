@@ -20,3 +20,9 @@ gradlew
 gradlew.bat
 gradle/
 build/
+
+# Arch Linux package artifacts
+/cpp/packaging/arch/src/
+/cpp/packaging/arch/pkg/
+/cpp/packaging/arch/*.pkg.tar.*
+/cpp/packaging/arch/*.tar.gz
