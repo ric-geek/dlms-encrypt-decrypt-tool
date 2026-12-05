@@ -17,9 +17,6 @@ bin/
 
 # For Java
 .gradle/
-gradlew
-gradlew.bat
-gradle/
 build/
 
 # Arch Linux package artifacts

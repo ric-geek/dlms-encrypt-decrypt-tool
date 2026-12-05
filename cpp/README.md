@@ -11,6 +11,14 @@ A C++20 library and command-line tool for DLMS/COSEM security suite 0 authentica
 
 The project has been built and tested on Windows x64 with MSVC and MinGW, and on Ubuntu 26, Debian 13, and Arch Linux x86_64. Debian and Arch Linux packages have also been built and tested on their respective systems.
 
+## Prebuilt CLI packages
+
+The [v0.1.0 GitHub release](https://github.com/ric-geek/dlms-encrypt-decrypt-tool/releases/tag/v0.1.0) provides a Windows x64 ZIP, separate `.deb` packages for Ubuntu 26.04 and Debian 13, and an Arch Linux x86_64 package.
+
+The Windows ZIP contains `dlmscli.exe`, its required OpenSSL DLLs, and license notices. Extract the entire ZIP and run `dlmscli.exe` from that directory so the DLLs remain beside the executable.
+
+Install the `.deb` built for your distribution with `sudo apt install ./<package-file>.deb`. Install the Arch package with `sudo pacman -U ./<package-file>.pkg.tar.zst`. The Linux packages install `dlmscli` under `/usr/bin` and declare their OpenSSL runtime dependency.
+
 ## Build with CLion and MSVC
 
 1. Open the `cpp` directory as a CMake project in CLion.
@@ -47,7 +55,7 @@ The package is written to `package-debian/`. Its runtime dependencies are detect
 
 ### Arch Linux package
 
-The `cpp/packaging/arch/PKGBUILD` builds the package from the `cpp-v0.1.0` tag. Once that tag is available, run from the repository root:
+The `cpp/packaging/arch/PKGBUILD` builds the package from the `cpp-v0.1.0` tag. Run from the repository root:
 
 ```sh
 cd cpp/packaging/arch
