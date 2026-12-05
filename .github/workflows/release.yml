@@ -179,7 +179,12 @@ jobs:
           Copy-Item cpp/README.md $stage/README.md
           Copy-Item cpp/LICENSE $stage/LICENSE
 
-          $vcpkgFiles = 'cpp/vcpkg_installed/x64-windows'
+          $cacheLine = Get-Content cpp/build/windows-ci/CMakeCache.txt |
+            Where-Object { $_ -match '^VCPKG_INSTALLED_DIR:PATH=' } |
+            Select-Object -First 1
+          if (-not $cacheLine) { throw 'VCPKG_INSTALLED_DIR missing from CMake cache' }
+          $installedDir = ($cacheLine -split '=', 2)[1]
+          $vcpkgFiles = Join-Path $installedDir 'x64-windows'
           $dlls = Get-ChildItem "$vcpkgFiles/bin" -Filter '*.dll' -File
           if (-not $dlls) { throw 'No vcpkg DLLs found' }
           $dlls | Copy-Item -Destination $stage
