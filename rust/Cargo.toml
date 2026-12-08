@@ -1,0 +1,19 @@
+[package]
+name = "dlms-crypto-tool"
+version = "0.1.0"
+edition = "2024"
+description = "DLMS/COSEM security suite 0 encryption and HLS-GMAC authentication"
+readme = "README.md"
+license = "GPL-3.0-only"
+repository = "https://github.com/ric-geek/dlms-encrypt-decrypt-tool"
+keywords = ["dlms", "cosem", "aes-gcm"]
+categories = ["cryptography", "command-line-utilities"]
+
+[dependencies]
+aes-gcm = "0.11.1"
+getrandom = "0.4.4"
+hex = "0.4.3"
+
+[[bin]]
+name = "dlmscli"
+path = "src/main.rs"

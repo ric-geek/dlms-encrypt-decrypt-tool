@@ -1,0 +1,116 @@
+use dlms_crypto_tool::{auth_apdu, decrypt_apdu, encrypt_apdu, generate_key};
+use std::{env, fs, process};
+
+fn usage() -> &'static str {
+    "Usage:\n  dlmscli key\n  dlmscli encrypt <system_title> <frame_counter> <encryption_key> <authentication_key> [apdu] [--infile <path>] [--outfile <path>]\n  dlmscli decrypt <system_title> <frame_counter> <encryption_key> <authentication_key> [ciphertext_and_tag] [--infile <path>] [--outfile <path>]\n  dlmscli auth <system_title> <frame_counter> <encryption_key> <authentication_key> <challenge> [--outfile <path>]"
+}
+
+fn read_input(value: Option<&String>, infile: Option<&String>) -> Result<String, String> {
+    match (value, infile) {
+        (Some(_), Some(_)) => Err("provide either an APDU or --infile, not both".into()),
+        (None, None) => Err("provide an APDU or --infile".into()),
+        (Some(value), None) => Ok(value.clone()),
+        (None, Some(path)) => fs::read_to_string(path)
+            .map(|content| content.trim().to_owned())
+            .map_err(|error| format!("cannot read input file {path}: {error}")),
+    }
+}
+
+fn run() -> Result<(), String> {
+    let args: Vec<String> = env::args().skip(1).collect();
+    if args.iter().any(|arg| arg == "--help" || arg == "-h") {
+        println!("{}", usage());
+        return Ok(());
+    }
+    if args.iter().any(|arg| arg == "--version" || arg == "-V") {
+        println!("{}", env!("CARGO_PKG_VERSION"));
+        return Ok(());
+    }
+
+    let (command, rest) = args
+        .split_first()
+        .ok_or_else(|| format!("missing command\n\n{}", usage()))?;
+
+    let mut positionals = Vec::new();
+    let mut infile = None;
+    let mut outfile = None;
+    let mut rest = rest.iter();
+
+    while let Some(arg) = rest.next() {
+        match arg.as_str() {
+            "--infile" => {
+                if infile.is_some() {
+                    return Err("--infile specified more than once".into());
+                }
+                infile = Some(rest.next().ok_or("--infile requires a path")?);
+            }
+            "--outfile" => {
+                if outfile.is_some() {
+                    return Err("--outfile specified more than once".into());
+                }
+                outfile = Some(rest.next().ok_or("--outfile requires a path")?);
+            }
+            _ if arg.starts_with('-') => return Err(format!("unknown option: {arg}")),
+            _ => positionals.push(arg),
+        }
+    }
+
+    let result = match command.as_str() {
+        "key" => {
+            if !positionals.is_empty() || infile.is_some() || outfile.is_some() {
+                return Err("key does not accept arguments or file options".into());
+            }
+            generate_key().map_err(|error| error.to_string())?
+        }
+        "encrypt" | "decrypt" => {
+            if !(4..=5).contains(&positionals.len()) {
+                return Err(format!(
+                    "{command} requires four parameters and an APDU or --infile"
+                ));
+            }
+            let input = read_input(positionals.get(4).copied(), infile)?;
+            let operation = if command == "encrypt" {
+                encrypt_apdu
+            } else {
+                decrypt_apdu
+            };
+            operation(
+                positionals[0],
+                positionals[1],
+                positionals[2],
+                positionals[3],
+                &input,
+            )
+            .map_err(|error| error.to_string())?
+        }
+        "auth" => {
+            if positionals.len() != 5 || infile.is_some() {
+                return Err("auth requires four parameters and a challenge".into());
+            }
+            auth_apdu(
+                positionals[0],
+                positionals[1],
+                positionals[2],
+                positionals[3],
+                positionals[4],
+            )
+            .map_err(|error| error.to_string())?
+        }
+        _ => return Err(format!("unknown command: {command}")),
+    };
+
+    if let Some(path) = outfile {
+        fs::write(path, format!("{result}\n"))
+            .map_err(|error| format!("cannot write output file {path}: {error}"))?;
+    } else {
+        println!("{result}");
+    }
+    Ok(())
+}
+
+fn main() {
+    if let Err(error) = run() {
+        eprintln!("Error: {error}");
+        process::exit(1);
+    }
+}
