@@ -325,6 +325,119 @@ jobs:
           if-no-files-found: error
           retention-days: 3
 
+  rust:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: ubuntu-24.04
+            target: x86_64-unknown-linux-gnu
+            asset: linux-x64.tar.gz
+          - os: windows-2025
+            target: x86_64-pc-windows-msvc
+            asset: win-x64.zip
+    runs-on: ${{ matrix.os }}
+    env:
+      DLMS_RUST_TARGET: ${{ matrix.target }}
+      DLMS_RUST_ASSET: ${{ matrix.asset }}
+    defaults:
+      run:
+        shell: bash
+        working-directory: rust
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: '3.14'
+      - name: Install Rust toolchain
+        run: rustup toolchain install 1.100.1 --profile minimal --component clippy --component rustfmt
+      - name: Format, test, lint, and build
+        run: |
+          cargo +1.100.1 fmt --all -- --check
+          cargo +1.100.1 test --locked
+          cargo +1.100.1 clippy --locked --all-targets -- -D warnings
+          cargo +1.100.1 build --release --locked
+      - name: Test release CLI against Green Book Table 40
+        run: |
+          result=$(cargo +1.100.1 run --quiet --release --locked --bin dlmscli -- encrypt \
+            4D4D4D0000BC614E 01234567 \
+            000102030405060708090A0B0C0D0E0F \
+            D0D1D2D3D4D5D6D7D8D9DADBDCDDDEDF \
+            C0010000080000010000FF0200)
+          test "$result" = "411312ff935a47566827c467bc7d825c3be4a77c3fcc056b6b"
+      - name: Package Rust CLI and license notices
+        run: |
+          python - <<'PY'
+          import json
+          import os
+          from pathlib import Path
+          import shutil
+          import subprocess
+          import tarfile
+          import zipfile
+
+          metadata = json.loads(subprocess.check_output([
+              "cargo", "+1.100.1", "metadata", "--locked", "--format-version", "1",
+              "--filter-platform", os.environ["DLMS_RUST_TARGET"],
+          ]))
+          stage = Path("../staging") / f"rust-{os.environ['DLMS_RUST_TARGET']}"
+          dist = Path("../dist/rust")
+          notices = stage / "THIRD-PARTY-LICENSES"
+          notices.mkdir(parents=True, exist_ok=True)
+          dist.mkdir(parents=True, exist_ok=True)
+
+          executable = "dlmscli.exe" if os.environ["RUNNER_OS"] == "Windows" else "dlmscli"
+          shutil.copy2(Path("target/release") / executable, stage / executable)
+          shutil.copy2("README.md", stage / "README.md")
+          shutil.copy2("LICENSE", stage / "LICENSE")
+
+          summary = ["Third-party Rust dependencies and their license files", ""]
+          for package in sorted(metadata["packages"], key=lambda item: (item["name"], item["version"])):
+              if not package.get("source"):
+                  continue
+              source = Path(package["manifest_path"]).parent
+              license_files = sorted(path for path in source.glob("LICENSE*") if path.is_file())
+              if not license_files:
+                  raise RuntimeError(f"Missing license files for {package['name']} {package['version']}")
+              name = f"{package['name']}-{package['version']}"
+              destination = notices / name
+              destination.mkdir(exist_ok=True)
+              for license_file in license_files:
+                  shutil.copy2(license_file, destination / license_file.name)
+              summary.append(f"{name}: {package['license']}")
+          (stage / "THIRD-PARTY-NOTICES.txt").write_text("\n".join(summary) + "\n", encoding="utf-8")
+
+          archive = dist / f"dlms-crypto-tool-rust-0.1.0-{os.environ['DLMS_RUST_ASSET']}"
+          files = sorted(path for path in stage.rglob("*") if path.is_file())
+          if os.environ["RUNNER_OS"] == "Windows":
+              with zipfile.ZipFile(archive, "w", zipfile.ZIP_DEFLATED, strict_timestamps=False) as output:
+                  for path in files:
+                      output.write(path, path.relative_to(stage).as_posix())
+          else:
+              with tarfile.open(archive, "w:gz") as output:
+                  for path in files:
+                      output.add(path, arcname=path.relative_to(stage).as_posix())
+          PY
+      - uses: actions/upload-artifact@v4
+        with:
+          name: rust-${{ matrix.os }}-release
+          path: dist/rust/dlms-crypto-tool-rust-0.1.0-${{ matrix.asset }}
+          if-no-files-found: error
+          retention-days: 3
+      - name: Build crate archive
+        if: runner.os == 'Linux'
+        run: |
+          cargo +1.100.1 package --locked
+          mkdir -p ../dist/rust
+          cp target/package/dlms-crypto-tool-0.1.0.crate ../dist/rust/
+      - uses: actions/upload-artifact@v4
+        if: runner.os == 'Linux'
+        with:
+          name: rust-crate-release
+          path: dist/rust/dlms-crypto-tool-0.1.0.crate
+          if-no-files-found: error
+          retention-days: 3
+
   release:
     if: ${{ startsWith(github.ref, 'refs/tags/v') }}
     needs:
@@ -337,6 +450,7 @@ jobs:
       - cpp-ubuntu
       - cpp-debian
       - cpp-arch
+      - rust
     runs-on: ubuntu-24.04
     permissions:
       contents: write
@@ -354,13 +468,13 @@ jobs:
       - name: Verify release files
         run: |
           ls -lh dist
-          test "$(find dist -maxdepth 1 -type f | wc -l)" -eq 10
+          test "$(find dist -maxdepth 1 -type f | wc -l)" -eq 13
       - name: Write release notes
         run: |
-          cat > release-notes.md <<'EOF'
-          DLMS Crypto Tool 0.1.0 rebuilds the Python, Node.js, C++, C#, and Java implementations.
+          cat > release-notes.md <<EOF
+          DLMS Crypto Tool $GITHUB_REF_NAME adds a Rust library and CLI to the existing Python, Node.js, C++, C#, and Java implementations.
 
-          The release includes the Java executable JAR, C# CLI archives for Windows and Linux, C++ CLI packages for Windows, Ubuntu 26.04, Debian 13, and Arch Linux, plus Python and npm package archives.
+          This unified release contains version 0.1.0 of each language implementation. It includes Rust CLI archives for Windows and Linux, the Rust crate archive, the Java executable JAR, C# CLI archives for Windows and Linux, C++ CLI packages for Windows, Ubuntu 26.04, Debian 13, and Arch Linux, plus Python and npm package archives.
 
           The implementations are tested against the corrected Green Book, Eighth Edition, Table 40 and Table 43 vectors. See each language directory's README for installation and usage.
           EOF
