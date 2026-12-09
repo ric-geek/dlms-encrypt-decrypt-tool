@@ -1,9 +1,0 @@
-<Solution>
-  <Folder Name="/src/">
-    <Project Path="src/DlmsCli/DlmsCli.csproj" />
-    <Project Path="src/DlmsCryptoTool/DlmsCryptoTool.csproj" />
-  </Folder>
-  <Folder Name="/tests/">
-    <Project Path="tests/DlmsCryptoTool.Tests/DlmsCryptoTool.Tests.csproj" />
-  </Folder>
-</Solution>

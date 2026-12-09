@@ -1,6 +1,6 @@
 {
   "name": "dlms-crypto-tool",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "DLMS/COSEM security suite 0 authenticated encryption and HLS-GMAC for Node.js",
   "repository": {
     "type": "git",

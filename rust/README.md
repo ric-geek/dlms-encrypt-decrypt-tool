@@ -22,9 +22,12 @@ dlmscli key
 dlmscli encrypt <system_title> <frame_counter> <encryption_key> <authentication_key> [apdu] [--infile <path>] [--outfile <path>]
 dlmscli decrypt <system_title> <frame_counter> <encryption_key> <authentication_key> [ciphertext_and_tag] [--infile <path>] [--outfile <path>]
 dlmscli auth <system_title> <frame_counter> <encryption_key> <authentication_key> <challenge> [--outfile <path>]
+dlmscli verify-auth <system_title> <frame_counter> <encryption_key> <authentication_key> <challenge> <tag>
 ```
 
 `key` generates a random 16-byte key. `encrypt` appends a 12-byte authentication tag. `decrypt` verifies the tag before returning the APDU. `auth` returns a 12-byte HLS-GMAC tag.
+
+`verify-auth` checks a received HLS-GMAC tag. It prints `valid` with exit code 0 or `invalid` with exit code 1. Malformed input prints an error to stderr and exits with code 1.
 
 The system title must be 8 bytes, the frame counter 4 bytes, and each key 16 bytes. The challenge must contain 8–64 bytes. For encryption and decryption, supply either the final positional input or `--infile`.
 
@@ -46,9 +49,9 @@ Expected output:
 
 ## Library API
 
-The crate exports `generate_key`, `encrypt_apdu`, `decrypt_apdu`, `auth_apdu`, and `CryptoError`. Functions accept hexadecimal strings and return `Result<String, CryptoError>`.
+The crate exports `generate_key`, `encrypt_apdu`, `decrypt_apdu`, `auth_apdu`, `verify_auth_apdu`, and `CryptoError`. Functions accept hexadecimal strings. The verification function returns `Result<bool, CryptoError>`; the others return `Result<String, CryptoError>`.
 
-The tests cover Table 40, both client and server vectors from Table 43, and rejection of an altered authentication tag.
+The tests cover Table 40, both client and server vectors from Table 43, HLS-GMAC verification, and rejection of altered authentication tags.
 
 ## License
 

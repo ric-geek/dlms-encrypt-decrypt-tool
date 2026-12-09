@@ -109,6 +109,35 @@ function authAPDU(systemTitle, frameCounter, encryptionKey, authenticationKey, c
     return cipher.getAuthTag().toString("hex");
 }
 
+function verifyAuthAPDU(systemTitle, frameCounter, encryptionKey, authenticationKey, challenge, tag) {
+    const { iv, key, authKey } = parameters(
+        systemTitle, frameCounter, encryptionKey, authenticationKey
+    );
+    const challengeBytes = decodeHex(challenge, "challenge");
+
+    if (challengeBytes.length < 8 || challengeBytes.length > 64) {
+        throw new RangeError("challenge must contain between 8 and 64 bytes");
+    }
+
+    const tagBytes = decodeHex(tag, "tag", TAG_LENGTH);
+    const decipher = crypto.createDecipheriv("aes-128-gcm", key, iv, {
+        authTagLength: TAG_LENGTH,
+    });
+    decipher.setAAD(Buffer.concat([
+        Buffer.from(SECURITY_HEADER.auth, "hex"),
+        authKey,
+        challengeBytes,
+    ]));
+    decipher.setAuthTag(tagBytes);
+
+    try {
+        decipher.final();
+        return true;
+    } catch {
+        return false;
+    }
+}
+
 module.exports = {
     TAG_LENGTH,
     SECURITY_HEADER,
@@ -116,4 +145,5 @@ module.exports = {
     encryptAPDU,
     decryptAPDU,
     authAPDU,
+    verifyAuthAPDU,
 };

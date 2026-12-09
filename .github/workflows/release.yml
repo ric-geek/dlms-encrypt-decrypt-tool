@@ -11,98 +11,6 @@ permissions:
   contents: read
 
 jobs:
-  java:
-    runs-on: ubuntu-24.04
-    steps:
-      - uses: actions/checkout@v7
-      - uses: actions/setup-java@v6
-        with:
-          distribution: temurin
-          java-version: '25'
-      - name: Build and test
-        working-directory: java
-        run: ./gradlew :app:build
-      - name: Package
-        run: |
-          mkdir -p staging/java dist
-          cp java/app/build/libs/dlms-crypto-tool-java-0.1.0.jar staging/java/
-          cp java/README.md staging/java/README.md
-          cp LICENSE staging/java/LICENSE
-          cd staging/java
-          python3 -m zipfile -c ../../dist/dlms-crypto-tool-java-0.1.0.zip \
-            dlms-crypto-tool-java-0.1.0.jar README.md LICENSE
-      - uses: actions/upload-artifact@v4
-        with:
-          name: java-release
-          path: dist/dlms-crypto-tool-java-0.1.0.zip
-          if-no-files-found: error
-          retention-days: 3
-
-  csharp-windows:
-    runs-on: windows-2025
-    steps:
-      - uses: actions/checkout@v7
-      - uses: actions/setup-dotnet@v6
-        with:
-          dotnet-version: '10.0.x'
-      - name: Test
-        run: dotnet test csharp/DlmsCryptoTool.slnx --configuration Release
-      - name: Publish
-        run: dotnet publish csharp/src/DlmsCli/DlmsCli.csproj -c Release -r win-x64 --self-contained true -p:PublishSingleFile=true -p:PublishTrimmed=false -p:IncludeNativeLibrariesForSelfExtract=true -p:DebugType=None -o csharp/build/win-x64
-      - name: Package
-        shell: pwsh
-        run: |
-          $ErrorActionPreference = 'Stop'
-          New-Item -ItemType Directory -Force -Path staging/csharp-win, dist | Out-Null
-          Copy-Item csharp/build/win-x64/dlmscli.exe staging/csharp-win/
-          Copy-Item csharp/README.md staging/csharp-win/README.md
-          Copy-Item LICENSE staging/csharp-win/LICENSE
-          $notice = Join-Path $env:USERPROFILE '.nuget\packages\bouncycastle.cryptography\2.7.0\LICENSE.md'
-          Copy-Item $notice staging/csharp-win/BOUNCYCASTLE-LICENSE.md
-          Compress-Archive -Path staging/csharp-win/* -DestinationPath dist/dlms-crypto-tool-csharp-0.1.0-win-x64.zip
-      - uses: actions/upload-artifact@v4
-        with:
-          name: csharp-windows-release
-          path: dist/dlms-crypto-tool-csharp-0.1.0-win-x64.zip
-          if-no-files-found: error
-          retention-days: 3
-
-  csharp-linux:
-    runs-on: ubuntu-24.04
-    steps:
-      - uses: actions/checkout@v7
-      - uses: actions/setup-dotnet@v6
-        with:
-          dotnet-version: '10.0.x'
-      - name: Test
-        run: dotnet test csharp/DlmsCryptoTool.slnx --configuration Release
-      - name: Publish
-        run: dotnet publish csharp/src/DlmsCli/DlmsCli.csproj -c Release -r linux-x64 --self-contained true -p:PublishSingleFile=true -p:PublishTrimmed=false -p:IncludeNativeLibrariesForSelfExtract=true -p:DebugType=None -o csharp/build/linux-x64
-      - name: Test published executable
-        run: |
-          result=$(csharp/build/linux-x64/dlmscli encrypt \
-            4D4D4D0000BC614E 01234567 \
-            000102030405060708090A0B0C0D0E0F \
-            D0D1D2D3D4D5D6D7D8D9DADBDCDDDEDF \
-            C0010000080000010000FF0200)
-          test "$result" = "411312ff935a47566827c467bc7d825c3be4a77c3fcc056b6b"
-      - name: Package
-        run: |
-          mkdir -p staging/csharp-linux dist
-          cp csharp/build/linux-x64/dlmscli staging/csharp-linux/
-          cp csharp/README.md staging/csharp-linux/README.md
-          cp LICENSE staging/csharp-linux/LICENSE
-          cp "$HOME/.nuget/packages/bouncycastle.cryptography/2.7.0/LICENSE.md" \
-            staging/csharp-linux/BOUNCYCASTLE-LICENSE.md
-          tar -czf dist/dlms-crypto-tool-csharp-0.1.0-linux-x64.tar.gz \
-            -C staging/csharp-linux .
-      - uses: actions/upload-artifact@v4
-        with:
-          name: csharp-linux-release
-          path: dist/dlms-crypto-tool-csharp-0.1.0-linux-x64.tar.gz
-          if-no-files-found: error
-          retention-days: 3
-
   python:
     runs-on: ubuntu-24.04
     steps:
@@ -118,6 +26,8 @@ jobs:
         run: |
           uv pip install --system -e .
           python -m unittest discover -s tests -v
+          result=$(dlmscli verify-auth 4D4D4D0000000001 00000001 000102030405060708090A0B0C0D0E0F D0D1D2D3D4D5D6D7D8D9DADBDCDDDEDF 503677524A323146 1A52FE7DD3E72748973C1E28)
+          test "$result" = "valid"
       - name: Build wheel and source archive
         working-directory: python
         run: uv build --out-dir ../dist/python
@@ -141,6 +51,8 @@ jobs:
         run: |
           npm ci --ignore-scripts --no-audit --no-fund
           npm test
+          result=$(node src/cli.js verify-auth 4D4D4D0000000001 00000001 000102030405060708090A0B0C0D0E0F D0D1D2D3D4D5D6D7D8D9DADBDCDDDEDF 503677524A323146 1A52FE7DD3E72748973C1E28)
+          test "$result" = "valid"
       - name: Build npm package
         working-directory: js
         run: |
@@ -150,178 +62,6 @@ jobs:
         with:
           name: node-release
           path: dist/node/*.tgz
-          if-no-files-found: error
-          retention-days: 3
-
-  cpp-windows:
-    runs-on: windows-2025
-    steps:
-      - uses: actions/checkout@v7
-      - name: Configure
-        shell: pwsh
-        run: |
-          cmake -S cpp -B cpp/build/windows-ci `
-            -G "Visual Studio 18 2026" -A x64 `
-            "-DCMAKE_TOOLCHAIN_FILE=$env:VCPKG_INSTALLATION_ROOT\scripts\buildsystems\vcpkg.cmake" `
-            -DVCPKG_TARGET_TRIPLET=x64-windows
-      - name: Build and test
-        shell: pwsh
-        run: |
-          cmake --build cpp/build/windows-ci --config Release --parallel
-          ctest --test-dir cpp/build/windows-ci -C Release --output-on-failure
-      - name: Package and test archive contents
-        shell: pwsh
-        run: |
-          $ErrorActionPreference = 'Stop'
-          $stage = 'staging/cpp-windows'
-          New-Item -ItemType Directory -Force -Path $stage, dist | Out-Null
-          Copy-Item cpp/build/windows-ci/Release/dlmscli.exe $stage/
-          Copy-Item cpp/README.md $stage/README.md
-          Copy-Item cpp/LICENSE $stage/LICENSE
-
-          $cacheLine = Get-Content cpp/build/windows-ci/CMakeCache.txt |
-            Where-Object { $_ -match '^VCPKG_INSTALLED_DIR:PATH=' } |
-            Select-Object -First 1
-          if (-not $cacheLine) { throw 'VCPKG_INSTALLED_DIR missing from CMake cache' }
-          $installedDir = ($cacheLine -split '=', 2)[1]
-          $vcpkgFiles = Join-Path $installedDir 'x64-windows'
-          $dlls = Get-ChildItem "$vcpkgFiles/bin" -Filter '*.dll' -File
-          if (-not $dlls) { throw 'No vcpkg DLLs found' }
-          $dlls | Copy-Item -Destination $stage
-
-          $notices = Join-Path $stage 'THIRD-PARTY-LICENSES'
-          New-Item -ItemType Directory -Force -Path $notices | Out-Null
-          Get-ChildItem "$vcpkgFiles/share" -Recurse -Filter copyright -File |
-            ForEach-Object {
-              Copy-Item $_.FullName (Join-Path $notices "$($_.Directory.Name).txt")
-            }
-          if (-not (Test-Path (Join-Path $notices 'openssl.txt'))) {
-            throw 'OpenSSL license notice is missing'
-          }
-          if (-not (Get-ChildItem $stage -Filter 'libcrypto*.dll' -File)) {
-            throw 'OpenSSL libcrypto DLL is missing'
-          }
-
-          $actual = & (Join-Path $stage 'dlmscli.exe') encrypt `
-            4D4D4D0000BC614E 01234567 `
-            000102030405060708090A0B0C0D0E0F `
-            D0D1D2D3D4D5D6D7D8D9DADBDCDDDEDF `
-            C0010000080000010000FF0200
-          if ($actual -ne '411312ff935a47566827c467bc7d825c3be4a77c3fcc056b6b') {
-            throw "Unexpected CLI output: $actual"
-          }
-
-          Compress-Archive -Path "$stage/*" `
-            -DestinationPath dist/dlms-crypto-tool-cpp-0.1.0-win-x64.zip
-      - uses: actions/upload-artifact@v4
-        with:
-          name: cpp-windows-release
-          path: dist/dlms-crypto-tool-cpp-0.1.0-win-x64.zip
-          if-no-files-found: error
-          retention-days: 3
-
-  cpp-ubuntu:
-    runs-on: ubuntu-26.04
-    steps:
-      - uses: actions/checkout@v7
-      - name: Install build dependencies
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y build-essential cmake libssl-dev file dpkg-dev
-      - name: Build and test
-        run: |
-          cmake -S cpp -B cpp/build/ubuntu-ci \
-            -DCMAKE_BUILD_TYPE=Release -DDLMS_ENABLE_DEB=ON
-          cmake --build cpp/build/ubuntu-ci --parallel
-          ctest --test-dir cpp/build/ubuntu-ci --output-on-failure
-      - name: Package and test
-        run: |
-          mkdir -p dist/cpp/ubuntu26 extracted/ubuntu26
-          cpack --config cpp/build/ubuntu-ci/CPackConfig.cmake \
-            -G DEB -B dist/cpp/ubuntu26
-          deb=dist/cpp/ubuntu26/dlms-crypto-tool_0.1.0-1_amd64.deb
-          dpkg-deb --field "$deb"
-          dpkg-deb -x "$deb" extracted/ubuntu26
-          result=$(extracted/ubuntu26/usr/bin/dlmscli encrypt \
-            4D4D4D0000BC614E 01234567 \
-            000102030405060708090A0B0C0D0E0F \
-            D0D1D2D3D4D5D6D7D8D9DADBDCDDDEDF \
-            C0010000080000010000FF0200)
-          test "$result" = "411312ff935a47566827c467bc7d825c3be4a77c3fcc056b6b"
-          cp "$deb" dist/dlms-crypto-tool_0.1.0-1_ubuntu26.04_amd64.deb
-      - uses: actions/upload-artifact@v4
-        with:
-          name: cpp-ubuntu-release
-          path: dist/dlms-crypto-tool_0.1.0-1_ubuntu26.04_amd64.deb
-          if-no-files-found: error
-          retention-days: 3
-
-  cpp-debian:
-    runs-on: ubuntu-24.04
-    container: debian:13
-    steps:
-      - name: Install build dependencies
-        run: |
-          apt-get update
-          apt-get install -y --no-install-recommends \
-            ca-certificates git build-essential cmake libssl-dev file dpkg-dev
-      - uses: actions/checkout@v7
-      - name: Build and test
-        run: |
-          cmake -S cpp -B cpp/build/debian-ci \
-            -DCMAKE_BUILD_TYPE=Release -DDLMS_ENABLE_DEB=ON
-          cmake --build cpp/build/debian-ci --parallel
-          ctest --test-dir cpp/build/debian-ci --output-on-failure
-      - name: Package and test
-        run: |
-          mkdir -p dist/cpp/debian13 extracted/debian13
-          cpack --config cpp/build/debian-ci/CPackConfig.cmake \
-            -G DEB -B dist/cpp/debian13
-          deb=dist/cpp/debian13/dlms-crypto-tool_0.1.0-1_amd64.deb
-          dpkg-deb --field "$deb"
-          dpkg-deb -x "$deb" extracted/debian13
-          result=$(extracted/debian13/usr/bin/dlmscli encrypt \
-            4D4D4D0000BC614E 01234567 \
-            000102030405060708090A0B0C0D0E0F \
-            D0D1D2D3D4D5D6D7D8D9DADBDCDDDEDF \
-            C0010000080000010000FF0200)
-          test "$result" = "411312ff935a47566827c467bc7d825c3be4a77c3fcc056b6b"
-          cp "$deb" dist/dlms-crypto-tool_0.1.0-1_debian13_amd64.deb
-      - uses: actions/upload-artifact@v4
-        with:
-          name: cpp-debian-release
-          path: dist/dlms-crypto-tool_0.1.0-1_debian13_amd64.deb
-          if-no-files-found: error
-          retention-days: 3
-
-  cpp-arch:
-    runs-on: ubuntu-24.04
-    container: archlinux:base-devel
-    steps:
-      - name: Install build dependencies
-        run: pacman -Syu --noconfirm --needed cmake git openssl
-      - uses: actions/checkout@v7
-      - name: Build package as a regular user
-        run: |
-          useradd --create-home builder
-          chown -R builder:builder "$GITHUB_WORKSPACE"
-          runuser -u builder -- bash -c \
-            "cd '$GITHUB_WORKSPACE/cpp/packaging/arch' && makepkg --noconfirm"
-      - name: Install and test package
-        run: |
-          package=cpp/packaging/arch/dlms-crypto-tool-0.1.0-1-x86_64.pkg.tar.zst
-          pacman -Qip "$package"
-          pacman -U --noconfirm "$package"
-          result=$(dlmscli encrypt \
-            4D4D4D0000BC614E 01234567 \
-            000102030405060708090A0B0C0D0E0F \
-            D0D1D2D3D4D5D6D7D8D9DADBDCDDDEDF \
-            C0010000080000010000FF0200)
-          test "$result" = "411312ff935a47566827c467bc7d825c3be4a77c3fcc056b6b"
-      - uses: actions/upload-artifact@v4
-        with:
-          name: cpp-arch-release
-          path: cpp/packaging/arch/dlms-crypto-tool-0.1.0-1-x86_64.pkg.tar.zst
           if-no-files-found: error
           retention-days: 3
 
@@ -365,6 +105,8 @@ jobs:
             D0D1D2D3D4D5D6D7D8D9DADBDCDDDEDF \
             C0010000080000010000FF0200)
           test "$result" = "411312ff935a47566827c467bc7d825c3be4a77c3fcc056b6b"
+          result=$(cargo +1.100.1 run --quiet --release --locked --bin dlmscli -- verify-auth 4D4D4D0000000001 00000001 000102030405060708090A0B0C0D0E0F D0D1D2D3D4D5D6D7D8D9DADBDCDDDEDF 503677524A323146 1A52FE7DD3E72748973C1E28)
+          test "$result" = "valid"
       - name: Package Rust CLI and license notices
         run: |
           python - <<'PY'
@@ -407,7 +149,7 @@ jobs:
               summary.append(f"{name}: {package['license']}")
           (stage / "THIRD-PARTY-NOTICES.txt").write_text("\n".join(summary) + "\n", encoding="utf-8")
 
-          archive = dist / f"dlms-crypto-tool-rust-0.1.0-{os.environ['DLMS_RUST_ASSET']}"
+          archive = dist / f"dlms-crypto-tool-rust-0.2.0-{os.environ['DLMS_RUST_ASSET']}"
           files = sorted(path for path in stage.rglob("*") if path.is_file())
           if os.environ["RUNNER_OS"] == "Windows":
               with zipfile.ZipFile(archive, "w", zipfile.ZIP_DEFLATED, strict_timestamps=False) as output:
@@ -421,7 +163,7 @@ jobs:
       - uses: actions/upload-artifact@v4
         with:
           name: rust-${{ matrix.os }}-release
-          path: dist/rust/dlms-crypto-tool-rust-0.1.0-${{ matrix.asset }}
+          path: dist/rust/dlms-crypto-tool-rust-0.2.0-${{ matrix.asset }}
           if-no-files-found: error
           retention-days: 3
       - name: Build crate archive
@@ -429,28 +171,18 @@ jobs:
         run: |
           cargo +1.100.1 package --locked
           mkdir -p ../dist/rust
-          cp target/package/dlms-crypto-tool-0.1.0.crate ../dist/rust/
+          cp target/package/dlms-crypto-tool-0.2.0.crate ../dist/rust/
       - uses: actions/upload-artifact@v4
         if: runner.os == 'Linux'
         with:
           name: rust-crate-release
-          path: dist/rust/dlms-crypto-tool-0.1.0.crate
+          path: dist/rust/dlms-crypto-tool-0.2.0.crate
           if-no-files-found: error
           retention-days: 3
 
   release:
     if: ${{ startsWith(github.ref, 'refs/tags/v') }}
-    needs:
-      - java
-      - csharp-windows
-      - csharp-linux
-      - python
-      - node
-      - cpp-windows
-      - cpp-ubuntu
-      - cpp-debian
-      - cpp-arch
-      - rust
+    needs: [python, node, rust]
     runs-on: ubuntu-24.04
     permissions:
       contents: write
@@ -468,15 +200,15 @@ jobs:
       - name: Verify release files
         run: |
           ls -lh dist
-          test "$(find dist -maxdepth 1 -type f | wc -l)" -eq 13
+          test "$(find dist -maxdepth 1 -type f | wc -l)" -eq 6
       - name: Write release notes
         run: |
           cat > release-notes.md <<EOF
-          DLMS Crypto Tool $GITHUB_REF_NAME adds a Rust library and CLI to the existing Python, Node.js, C++, C#, and Java implementations.
+          DLMS Crypto Tool $GITHUB_REF_NAME supports Python, Node.js, and Rust.
 
-          This unified release contains version 0.1.0 of each language implementation. It includes Rust CLI archives for Windows and Linux, the Rust crate archive, the Java executable JAR, C# CLI archives for Windows and Linux, C++ CLI packages for Windows, Ubuntu 26.04, Debian 13, and Arch Linux, plus Python and npm package archives.
+          This release adds HLS-GMAC tag verification alongside authenticated encryption, decryption, and tag generation. The implementations are tested with the corrected Green Book, Eighth Edition, Table 40 and Table 43 vectors.
 
-          The implementations are tested against the corrected Green Book, Eighth Edition, Table 40 and Table 43 vectors. See each language directory's README for installation and usage.
+          Assets include Python wheel and source archive, npm package archive, Rust crate archive, and Rust CLI archives for Windows and Linux. See each language directory's README for installation and usage.
           EOF
       - name: Publish GitHub release
         env:

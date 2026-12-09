@@ -1,5 +1,5 @@
 import unittest
-from dlms_crypto_tool.crypto import auth_apdu, decrypt_apdu, encrypt_apdu
+from dlms_crypto_tool.crypto import auth_apdu, decrypt_apdu, encrypt_apdu, verify_auth_apdu
 from cryptography.exceptions import InvalidTag
 
 
@@ -32,6 +32,20 @@ class GreenBookVectors(unittest.TestCase):
         tag = auth_apdu("4D4D4D0000BC614E", "01234567", self.EK, self.AK, "4B35366956616759")
 
         self.assertEqual(tag.upper(), "FE1466AFB3DBCD4F9389E2B7")
+
+    def test_table_43_hls_gmac_verification(self):
+
+        self.assertTrue(verify_auth_apdu("4D4D4D0000000001", "00000001", self.EK, self.AK, "503677524A323146", "1A52FE7DD3E72748973C1E28"))
+
+        self.assertTrue(verify_auth_apdu("4D4D4D0000BC614E", "01234567", self.EK, self.AK, "4B35366956616759", "FE1466AFB3DBCD4F9389E2B7"))
+
+        self.assertFalse(verify_auth_apdu("4D4D4D0000000001", "00000001", self.EK, self.AK, "503677524A323146", "1A52FE7DD3E72748973C1E20"))
+
+        self.assertFalse(verify_auth_apdu("4D4D4D0000000001", "00000001", self.EK, self.AK, "503677524A323147", "1A52FE7DD3E72748973C1E28"))
+
+        with self.assertRaises(ValueError):
+
+            verify_auth_apdu("4D4D4D0000000001", "00000001", self.EK, self.AK, "503677524A323146", "ABCD")
 
     def test_table_40_rejects_modified_tag(self):
 

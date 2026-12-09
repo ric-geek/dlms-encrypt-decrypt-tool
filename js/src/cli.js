@@ -5,7 +5,7 @@ const crypto = require("node:crypto");
 const fs = require("node:fs");
 const { parseArgs } = require("node:util");
 const { version } = require("../package.json");
-const { encryptAPDU, decryptAPDU, authAPDU } = require("./crypto");
+const { encryptAPDU, decryptAPDU, authAPDU, verifyAuthAPDU } = require("./crypto");
 
 function usage() {
     return [
@@ -14,6 +14,7 @@ function usage() {
         "  dlmscli encrypt <system_title> <frame_counter> <encryption_key> <authentication_key> [apdu] [--infile <path>] [--outfile <path>]",
         "  dlmscli decrypt <system_title> <frame_counter> <encryption_key> <authentication_key> [ciphertext_and_tag] [--infile <path>] [--outfile <path>]",
         "  dlmscli auth <system_title> <frame_counter> <encryption_key> <authentication_key> <challenge> [--outfile <path>]",
+        "  dlmscli verify-auth <system_title> <frame_counter> <encryption_key> <authentication_key> <challenge> <tag>",
     ].join("\n");
 }
 
@@ -79,6 +80,13 @@ function main(argv = process.argv.slice(2)) {
             }
 
             result = authAPDU(...positionals);
+        } else if (command === "verify-auth") {
+            if (positionals.length !== 6 || values.infile !== undefined || values.outfile !== undefined) {
+                throw new Error("verify-auth requires four parameters, a challenge, and a tag");
+            }
+            const valid = verifyAuthAPDU(...positionals);
+            console.log(valid ? "valid" : "invalid");
+            return valid ? 0 : 1;
         } else {
             throw new Error(`unknown command: ${command ?? "(none)"}`);
         }

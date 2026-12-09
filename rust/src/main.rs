@@ -1,8 +1,8 @@
-use dlms_crypto_tool::{auth_apdu, decrypt_apdu, encrypt_apdu, generate_key};
+use dlms_crypto_tool::{auth_apdu, decrypt_apdu, encrypt_apdu, generate_key, verify_auth_apdu};
 use std::{env, fs, process};
 
 fn usage() -> &'static str {
-    "Usage:\n  dlmscli key\n  dlmscli encrypt <system_title> <frame_counter> <encryption_key> <authentication_key> [apdu] [--infile <path>] [--outfile <path>]\n  dlmscli decrypt <system_title> <frame_counter> <encryption_key> <authentication_key> [ciphertext_and_tag] [--infile <path>] [--outfile <path>]\n  dlmscli auth <system_title> <frame_counter> <encryption_key> <authentication_key> <challenge> [--outfile <path>]"
+    "Usage:\n  dlmscli key\n  dlmscli encrypt <system_title> <frame_counter> <encryption_key> <authentication_key> [apdu] [--infile <path>] [--outfile <path>]\n  dlmscli decrypt <system_title> <frame_counter> <encryption_key> <authentication_key> [ciphertext_and_tag] [--infile <path>] [--outfile <path>]\n  dlmscli auth <system_title> <frame_counter> <encryption_key> <authentication_key> <challenge> [--outfile <path>]\n  dlmscli verify-auth <system_title> <frame_counter> <encryption_key> <authentication_key> <challenge> <tag>"
 }
 
 fn read_input(value: Option<&String>, infile: Option<&String>) -> Result<String, String> {
@@ -16,15 +16,15 @@ fn read_input(value: Option<&String>, infile: Option<&String>) -> Result<String,
     }
 }
 
-fn run() -> Result<(), String> {
+fn run() -> Result<i32, String> {
     let args: Vec<String> = env::args().skip(1).collect();
     if args.iter().any(|arg| arg == "--help" || arg == "-h") {
         println!("{}", usage());
-        return Ok(());
+        return Ok(0);
     }
     if args.iter().any(|arg| arg == "--version" || arg == "-V") {
         println!("{}", env!("CARGO_PKG_VERSION"));
-        return Ok(());
+        return Ok(0);
     }
 
     let (command, rest) = args
@@ -96,6 +96,22 @@ fn run() -> Result<(), String> {
             )
             .map_err(|error| error.to_string())?
         }
+        "verify-auth" => {
+            if positionals.len() != 6 || infile.is_some() || outfile.is_some() {
+                return Err("verify-auth requires four parameters, a challenge, and a tag".into());
+            }
+            let valid = verify_auth_apdu(
+                positionals[0],
+                positionals[1],
+                positionals[2],
+                positionals[3],
+                positionals[4],
+                positionals[5],
+            )
+            .map_err(|error| error.to_string())?;
+            println!("{}", if valid { "valid" } else { "invalid" });
+            return Ok(if valid { 0 } else { 1 });
+        }
         _ => return Err(format!("unknown command: {command}")),
     };
 
@@ -105,12 +121,15 @@ fn run() -> Result<(), String> {
     } else {
         println!("{result}");
     }
-    Ok(())
+    Ok(0)
 }
 
 fn main() {
-    if let Err(error) = run() {
-        eprintln!("Error: {error}");
-        process::exit(1);
+    match run() {
+        Ok(code) => process::exit(code),
+        Err(error) => {
+            eprintln!("Error: {error}");
+            process::exit(1);
+        }
     }
 }

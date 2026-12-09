@@ -6,7 +6,7 @@ import sys
 from pathlib import Path
 
 from cryptography.exceptions import InvalidTag
-from dlms_crypto_tool.crypto import auth_apdu, decrypt_apdu, encrypt_apdu
+from dlms_crypto_tool.crypto import auth_apdu, decrypt_apdu, encrypt_apdu, verify_auth_apdu
 
 def _add_crypto_arguments(command: argparse.ArgumentParser) -> None:
 
@@ -54,6 +54,14 @@ def main(argv: list[str] | None = None) -> int:
     auth.add_argument("challenge")
     auth.add_argument("--outfile", type=Path)
 
+    verify_auth = commands.add_parser("verify-auth", help="Verify an HLS-GMAC tag")
+
+    _add_crypto_arguments(verify_auth)
+
+    verify_auth.add_argument("challenge")
+
+    verify_auth.add_argument("tag")
+
     args = parser.parse_args(argv)
 
     try:
@@ -73,6 +81,14 @@ def main(argv: list[str] | None = None) -> int:
             encrypted = _read_input(args.apdu, args.infile)
 
             result = decrypt_apdu(args.system_title, args.frame_counter, args.encryption_key, args.authentication_key, encrypted)
+
+        elif args.command == "verify-auth":
+
+            valid = verify_auth_apdu(args.system_title, args.frame_counter, args.encryption_key, args.authentication_key, args.challenge, args.tag)
+
+            print("valid" if valid else "invalid")
+
+            return 0 if valid else 1
 
         else:
 

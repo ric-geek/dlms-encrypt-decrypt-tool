@@ -1,6 +1,6 @@
 [package]
 name = "dlms-crypto-tool"
-version = "0.1.0"
+version = "0.2.0"
 edition = "2024"
 description = "DLMS/COSEM security suite 0 encryption and HLS-GMAC authentication"
 readme = "README.md"

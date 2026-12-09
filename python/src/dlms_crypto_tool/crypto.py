@@ -1,6 +1,7 @@
 """DLMS/COSEM cryptographic primitives for security suite 0."""
 
 from string import hexdigits
+from cryptography.exceptions import InvalidTag
 from cryptography.hazmat.primitives.ciphers import Cipher, algorithms, modes
 
 TAG_LENGTH = 12
@@ -88,3 +89,28 @@ def auth_apdu(system_title: str, frame_counter: str, encryption_key: str, authen
     encryptor.finalize()
 
     return encryptor.tag[:TAG_LENGTH].hex()
+
+
+def verify_auth_apdu(system_title: str, frame_counter: str, encryption_key: str, authentication_key: str, challenge: str, tag: str) -> bool:
+
+    """Verify a 12-byte HLS-GMAC tag for a challenge."""
+    iv, key, auth_key = _parameters(system_title, frame_counter, encryption_key, authentication_key)
+    challenge_bytes = _decode_hex(challenge, "challenge")
+
+    if not 8 <= len(challenge_bytes) <= 64:
+
+        raise ValueError("challenge must contain between 8 and 64 bytes")
+
+    tag_bytes = _decode_hex(tag, "tag", TAG_LENGTH)
+    decryptor = Cipher(algorithms.AES(key), modes.GCM(iv, tag_bytes, min_tag_length=TAG_LENGTH)).decryptor()
+    decryptor.authenticate_additional_data(b"\x10" + auth_key + challenge_bytes)
+
+    try:
+
+        decryptor.finalize()
+
+    except InvalidTag:
+
+        return False
+
+    return True

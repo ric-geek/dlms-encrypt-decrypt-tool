@@ -178,6 +178,41 @@ pub fn auth_apdu(
     Ok(hex::encode(tag))
 }
 
+/// Verifies a 12-byte HLS-GMAC tag for an 8 to 64-byte challenge.
+pub fn verify_auth_apdu(
+    system_title: &str,
+    frame_counter: &str,
+    encryption_key: &str,
+    authentication_key: &str,
+    challenge: &str,
+    tag: &str,
+) -> Result<bool, CryptoError> {
+    let (nonce, key, auth_key) = parameters(
+        system_title,
+        frame_counter,
+        encryption_key,
+        authentication_key,
+    )?;
+    let challenge = decode(challenge, "challenge")?;
+    if !(8..=64).contains(&challenge.len()) {
+        return Err(CryptoError::InvalidLength {
+            field: "challenge",
+            expected: "between 8 and 64 bytes",
+        });
+    }
+    let tag = decode_exact::<12>(tag, "tag", "exactly 12 bytes")?;
+    let cipher = Aes128Gcm12::new_from_slice(&key).expect("AES-128 key is 16 bytes");
+    let mut empty = [];
+    Ok(cipher
+        .decrypt_inout_detached(
+            &Nonce::<U12>::from(nonce),
+            &aad(0x10, &auth_key, &challenge),
+            empty.as_mut_slice().into(),
+            &Tag::<U12>::from(tag),
+        )
+        .is_ok())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -215,6 +250,65 @@ mod tests {
             auth_apdu(TITLE, COUNTER, EK, AK, "4B35366956616759").unwrap(),
             "fe1466afb3dbcd4f9389e2b7"
         );
+    }
+
+    #[test]
+    fn green_book_table_43_verification() {
+        assert_eq!(
+            verify_auth_apdu(
+                "4D4D4D0000000001",
+                "00000001",
+                EK,
+                AK,
+                "503677524A323146",
+                "1A52FE7DD3E72748973C1E28"
+            ),
+            Ok(true)
+        );
+        assert_eq!(
+            verify_auth_apdu(
+                TITLE,
+                COUNTER,
+                EK,
+                AK,
+                "4B35366956616759",
+                "FE1466AFB3DBCD4F9389E2B7"
+            ),
+            Ok(true)
+        );
+        assert_eq!(
+            verify_auth_apdu(
+                "4D4D4D0000000001",
+                "00000001",
+                EK,
+                AK,
+                "503677524A323146",
+                "1A52FE7DD3E72748973C1E20"
+            ),
+            Ok(false)
+        );
+        assert_eq!(
+            verify_auth_apdu(
+                "4D4D4D0000000001",
+                "00000001",
+                EK,
+                AK,
+                "503677524A323147",
+                "1A52FE7DD3E72748973C1E28"
+            ),
+            Ok(false)
+        );
+        assert!(matches!(
+            verify_auth_apdu(
+                "4D4D4D0000000001",
+                "00000001",
+                EK,
+                AK,
+                "503677524A323146",
+                "ABCD"
+            ),
+            Err(CryptoError::InvalidLength { field: "tag", .. })
+        ));
     }
 
     #[test]
