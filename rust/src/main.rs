@@ -1,8 +1,11 @@
-use dlms_crypto_tool::{auth_apdu, decrypt_apdu, encrypt_apdu, generate_key, verify_auth_apdu};
+use dlms_crypto_tool::{
+    auth_apdu, decrypt_apdu, decrypt_glo_apdu, encrypt_apdu, encrypt_glo_apdu, generate_key,
+    verify_auth_apdu,
+};
 use std::{env, fs, process};
 
 fn usage() -> &'static str {
-    "Usage:\n  dlmscli key\n  dlmscli encrypt <system_title> <frame_counter> <encryption_key> <authentication_key> [apdu] [--infile <path>] [--outfile <path>]\n  dlmscli decrypt <system_title> <frame_counter> <encryption_key> <authentication_key> [ciphertext_and_tag] [--infile <path>] [--outfile <path>]\n  dlmscli auth <system_title> <frame_counter> <encryption_key> <authentication_key> <challenge> [--outfile <path>]\n  dlmscli verify-auth <system_title> <frame_counter> <encryption_key> <authentication_key> <challenge> <tag>"
+    "Usage:\n  dlmscli key\n  dlmscli encrypt <system_title> <frame_counter> <encryption_key> <authentication_key> [apdu] [--infile <path>] [--outfile <path>]\n  dlmscli decrypt <system_title> <frame_counter> <encryption_key> <authentication_key> [ciphertext_and_tag] [--infile <path>] [--outfile <path>]\n  dlmscli encrypt-glo <system_title> <frame_counter> <encryption_key> <authentication_key> [apdu] [--infile <path>] [--outfile <path>]\n  dlmscli decrypt-glo <system_title> <encryption_key> <authentication_key> [ciphered_apdu] [--infile <path>] [--outfile <path>]\n  dlmscli auth <system_title> <frame_counter> <encryption_key> <authentication_key> <challenge> [--outfile <path>]\n  dlmscli verify-auth <system_title> <frame_counter> <encryption_key> <authentication_key> <challenge> <tag>"
 }
 
 fn read_input(value: Option<&String>, infile: Option<&String>) -> Result<String, String> {
@@ -62,17 +65,17 @@ fn run() -> Result<i32, String> {
             }
             generate_key().map_err(|error| error.to_string())?
         }
-        "encrypt" | "decrypt" => {
+        "encrypt" | "decrypt" | "encrypt-glo" => {
             if !(4..=5).contains(&positionals.len()) {
                 return Err(format!(
                     "{command} requires four parameters and an APDU or --infile"
                 ));
             }
             let input = read_input(positionals.get(4).copied(), infile)?;
-            let operation = if command == "encrypt" {
-                encrypt_apdu
-            } else {
-                decrypt_apdu
+            let operation = match command.as_str() {
+                "encrypt" => encrypt_apdu,
+                "encrypt-glo" => encrypt_glo_apdu,
+                _ => decrypt_apdu,
             };
             operation(
                 positionals[0],
@@ -82,6 +85,15 @@ fn run() -> Result<i32, String> {
                 &input,
             )
             .map_err(|error| error.to_string())?
+        }
+        "decrypt-glo" => {
+            if !(3..=4).contains(&positionals.len()) {
+                return Err("decrypt-glo requires three parameters and an APDU or --infile".into());
+            }
+            let input = read_input(positionals.get(3).copied(), infile)?;
+            decrypt_glo_apdu(positionals[0], positionals[1], positionals[2], &input)
+                .map_err(|error| error.to_string())?
+                .1
         }
         "auth" => {
             if positionals.len() != 5 || infile.is_some() {

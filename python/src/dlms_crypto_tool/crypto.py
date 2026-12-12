@@ -5,6 +5,9 @@ from cryptography.exceptions import InvalidTag
 from cryptography.hazmat.primitives.ciphers import Cipher, algorithms, modes
 
 TAG_LENGTH = 12
+GLO_TAGS = {0xC0: 0xC8, 0xC1: 0xC9, 0xC2: 0xCA, 0xC3: 0xCB,
+            0xC4: 0xCC, 0xC5: 0xCD, 0xC7: 0xCF}
+PLAIN_TAGS = {ciphered: plain for plain, ciphered in GLO_TAGS.items()}
 
 
 def _decode_hex(value: str, name: str, length: int | None = None) -> bytes:
@@ -114,3 +117,55 @@ def verify_auth_apdu(system_title: str, frame_counter: str, encryption_key: str,
         return False
 
     return True
+
+
+def _encode_axdr_length(length: int) -> bytes:
+    if length < 0x80:
+        return bytes([length])
+    if length > 0xFFFFFFFF:
+        raise ValueError("ciphered APDU is too long")
+    encoded = length.to_bytes((length.bit_length() + 7) // 8, "big")
+    return bytes([0x80 | len(encoded)]) + encoded
+
+
+def _decode_axdr_length(data: bytes) -> tuple[int, int]:
+    if len(data) < 2:
+        raise ValueError("ciphered APDU is missing its length")
+    first = data[1]
+    if first < 0x80:
+        return first, 2
+    count = first & 0x7F
+    if count == 0 or count > 4 or len(data) < 2 + count:
+        raise ValueError("ciphered APDU has an invalid A-XDR length")
+    length = int.from_bytes(data[2:2 + count], "big")
+    if length < 0x80 or data[2] == 0 or length.bit_length() <= 8 * (count - 1):
+        raise ValueError("ciphered APDU has a noncanonical A-XDR length")
+    return length, 2 + count
+
+
+def encrypt_glo_apdu(system_title: str, frame_counter: str, encryption_key: str, authentication_key: str, plaintext: str) -> str:
+    """Encode a suite 0, authenticated-encrypted service-specific glo APDU."""
+    apdu = _decode_hex(plaintext, "plaintext")
+    if not apdu or apdu[0] not in GLO_TAGS:
+        raise ValueError("unsupported plaintext APDU tag for global ciphering")
+    counter = _decode_hex(frame_counter, "frame_counter", 4)
+    encrypted = bytes.fromhex(encrypt_apdu(system_title, frame_counter, encryption_key, authentication_key, plaintext))
+    body = b"\x30" + counter + encrypted
+    return (bytes([GLO_TAGS[apdu[0]]]) + _encode_axdr_length(len(body)) + body).hex()
+
+
+def decrypt_glo_apdu(system_title: str, encryption_key: str, authentication_key: str, ciphered_apdu: str) -> tuple[str, str]:
+    """Verify a service-specific glo APDU and return (frame_counter, plaintext)."""
+    data = _decode_hex(ciphered_apdu, "ciphered_apdu")
+    if not data or data[0] not in PLAIN_TAGS:
+        raise ValueError("unsupported global ciphering APDU tag")
+    length, offset = _decode_axdr_length(data)
+    if length != len(data) - offset or length < 18:
+        raise ValueError("ciphered APDU has an invalid body length")
+    if data[offset] != 0x30:
+        raise ValueError("only security suite 0 authenticated encryption (0x30) is supported")
+    counter = data[offset + 1:offset + 5].hex()
+    plaintext = decrypt_apdu(system_title, counter, encryption_key, authentication_key, data[offset + 5:].hex())
+    if bytes.fromhex(plaintext)[0] != PLAIN_TAGS[data[0]]:
+        raise ValueError("ciphered APDU tag does not match plaintext service")
+    return counter, plaintext

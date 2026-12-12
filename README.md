@@ -12,6 +12,6 @@ DLMS/COSEM security suite 0 authenticated encryption and HLS-GMAC tools.
 
 Each directory contains installation, build, and usage instructions in its README.
 
-All three implementations provide authenticated encryption, decryption, HLS-GMAC tag generation, and HLS-GMAC tag verification. They are tested against the corrected Green Book, Eighth Edition, Table 40 and Table 43 vectors.
+All three implementations provide authenticated encryption, decryption, HLS-GMAC tag generation and verification, and complete service-specific glo APDUs for security suite 0 authenticated encryption. They are tested against the corrected Green Book, Eighth Edition, Table 40 and Table 43 vectors, including the complete glo-get-request from Table 40.
 
 The Rust icon is provided by [Devicon](https://github.com/devicons/devicon) under its [MIT license](https://github.com/devicons/devicon/blob/master/LICENSE). The names and logos identify the respective technologies and do not imply endorsement.

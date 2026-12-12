@@ -19,6 +19,7 @@ pub enum CryptoError {
     },
     AuthenticationFailed,
     RandomnessFailed,
+    InvalidApdu(&'static str),
 }
 
 impl fmt::Display for CryptoError {
@@ -30,6 +31,7 @@ impl fmt::Display for CryptoError {
             }
             Self::AuthenticationFailed => write!(f, "invalid authentication tag"),
             Self::RandomnessFailed => write!(f, "failed to generate random key"),
+            Self::InvalidApdu(message) => write!(f, "invalid ciphered APDU: {message}"),
         }
     }
 }
@@ -213,6 +215,136 @@ pub fn verify_auth_apdu(
         .is_ok())
 }
 
+fn glo_tag(plain: u8) -> Option<u8> {
+    match plain {
+        0xc0..=0xc5 => Some(plain + 8),
+        0xc7 => Some(0xcf),
+        _ => None,
+    }
+}
+
+fn plain_tag(glo: u8) -> Option<u8> {
+    match glo {
+        0xc8..=0xcd => Some(glo - 8),
+        0xcf => Some(0xc7),
+        _ => None,
+    }
+}
+
+fn encode_axdr_length(length: usize) -> Result<Vec<u8>, CryptoError> {
+    if length < 0x80 {
+        return Ok(vec![length as u8]);
+    }
+    let value = u32::try_from(length).map_err(|_| CryptoError::InvalidApdu("body is too long"))?;
+    let bytes = value.to_be_bytes();
+    let first = bytes
+        .iter()
+        .position(|byte| *byte != 0)
+        .expect("nonzero length");
+    let count = bytes.len() - first;
+    let mut encoded = Vec::with_capacity(1 + count);
+    encoded.push(0x80 | count as u8);
+    encoded.extend_from_slice(&bytes[first..]);
+    Ok(encoded)
+}
+
+fn decode_axdr_length(data: &[u8]) -> Result<(usize, usize), CryptoError> {
+    if data.len() < 2 {
+        return Err(CryptoError::InvalidApdu("missing length"));
+    }
+    let first = data[1];
+    if first < 0x80 {
+        return Ok((usize::from(first), 2));
+    }
+    let count = usize::from(first & 0x7f);
+    if count == 0 || count > 4 || data.len() < 2 + count {
+        return Err(CryptoError::InvalidApdu("invalid A-XDR length"));
+    }
+    let length = data[2..2 + count]
+        .iter()
+        .fold(0_usize, |value, byte| (value << 8) | usize::from(*byte));
+    if length < 0x80 || data[2] == 0 {
+        return Err(CryptoError::InvalidApdu("noncanonical A-XDR length"));
+    }
+    Ok((length, 2 + count))
+}
+
+/// Encodes a suite 0 authenticated-encrypted service-specific glo APDU.
+pub fn encrypt_glo_apdu(
+    system_title: &str,
+    frame_counter: &str,
+    encryption_key: &str,
+    authentication_key: &str,
+    plaintext: &str,
+) -> Result<String, CryptoError> {
+    let apdu = decode(plaintext, "plaintext")?;
+    let tag = apdu
+        .first()
+        .and_then(|byte| glo_tag(*byte))
+        .ok_or(CryptoError::InvalidApdu(
+            "unsupported plaintext service tag",
+        ))?;
+    let counter = decode_exact::<4>(frame_counter, "frame_counter", "exactly 4 bytes")?;
+    let encrypted = decode(
+        &encrypt_apdu(
+            system_title,
+            frame_counter,
+            encryption_key,
+            authentication_key,
+            plaintext,
+        )?,
+        "ciphertext_with_tag",
+    )?;
+    let body_length = 1 + counter.len() + encrypted.len();
+    let length = encode_axdr_length(body_length)?;
+    let mut result = Vec::with_capacity(1 + length.len() + body_length);
+    result.push(tag);
+    result.extend_from_slice(&length);
+    result.push(0x30);
+    result.extend_from_slice(&counter);
+    result.extend_from_slice(&encrypted);
+    Ok(hex::encode(result))
+}
+
+/// Verifies a service-specific glo APDU and returns (frame_counter, plaintext).
+pub fn decrypt_glo_apdu(
+    system_title: &str,
+    encryption_key: &str,
+    authentication_key: &str,
+    ciphered_apdu: &str,
+) -> Result<(String, String), CryptoError> {
+    let data = decode(ciphered_apdu, "ciphered_apdu")?;
+    let expected_tag =
+        data.first()
+            .and_then(|byte| plain_tag(*byte))
+            .ok_or(CryptoError::InvalidApdu(
+                "unsupported global ciphering service tag",
+            ))?;
+    let (length, offset) = decode_axdr_length(&data)?;
+    if length != data.len() - offset || length < 18 {
+        return Err(CryptoError::InvalidApdu("invalid body length"));
+    }
+    if data[offset] != 0x30 {
+        return Err(CryptoError::InvalidApdu(
+            "only suite 0 authenticated encryption (0x30) is supported",
+        ));
+    }
+    let counter = hex::encode(&data[offset + 1..offset + 5]);
+    let plaintext = decrypt_apdu(
+        system_title,
+        &counter,
+        encryption_key,
+        authentication_key,
+        &hex::encode(&data[offset + 5..]),
+    )?;
+    if decode(&plaintext, "plaintext")?.first() != Some(&expected_tag) {
+        return Err(CryptoError::InvalidApdu(
+            "ciphered tag does not match plaintext service",
+        ));
+    }
+    Ok((counter, plaintext))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -318,6 +450,65 @@ mod tests {
         assert_eq!(
             decrypt_apdu(TITLE, COUNTER, EK, AK, &tampered),
             Err(CryptoError::AuthenticationFailed)
+        );
+    }
+
+    #[test]
+    fn green_book_table_40_complete_glo_get_request() {
+        const COMPLETE: &str = "C81E3001234567411312FF935A47566827C467BC7D825C3BE4A77C3FCC056B6B";
+        assert_eq!(
+            encrypt_glo_apdu(TITLE, COUNTER, EK, AK, APDU).unwrap(),
+            COMPLETE.to_lowercase()
+        );
+        assert_eq!(
+            decrypt_glo_apdu(TITLE, EK, AK, COMPLETE),
+            Ok((COUNTER.to_lowercase(), APDU.to_lowercase()))
+        );
+    }
+
+    #[test]
+    fn glo_rejects_malformed_envelopes_and_tag() {
+        const COMPLETE: &str = "C81E3001234567411312FF935A47566827C467BC7D825C3BE4A77C3FCC056B6B";
+        let invalid = [
+            format!("C81D{}", &COMPLETE[4..]),
+            format!("C880{}", &COMPLETE[4..]),
+            format!("C8811E{}", &COMPLETE[4..]),
+            format!("C81E20{}", &COMPLETE[6..]),
+            format!("C91E{}", &COMPLETE[4..]),
+            COMPLETE[..COMPLETE.len() - 2].to_owned(),
+            format!("{COMPLETE}00"),
+        ];
+        for value in invalid {
+            assert!(decrypt_glo_apdu(TITLE, EK, AK, &value).is_err());
+        }
+        let altered = format!("{}00", &COMPLETE[..COMPLETE.len() - 2]);
+        assert_eq!(
+            decrypt_glo_apdu(TITLE, EK, AK, &altered),
+            Err(CryptoError::AuthenticationFailed)
+        );
+        let changed_counter = format!("{}66{}", &COMPLETE[..12], &COMPLETE[14..]);
+        assert_eq!(
+            decrypt_glo_apdu(TITLE, EK, AK, &changed_counter),
+            Err(CryptoError::AuthenticationFailed)
+        );
+        assert!(encrypt_glo_apdu(TITLE, COUNTER, EK, AK, "D001").is_err());
+    }
+
+    #[test]
+    fn glo_encodes_long_axdr_lengths() {
+        let apdu = format!("C0{}", "00".repeat(127));
+        let complete = encrypt_glo_apdu(TITLE, COUNTER, EK, AK, &apdu).unwrap();
+        assert!(complete.starts_with("c881913001234567"));
+        assert_eq!(
+            decrypt_glo_apdu(TITLE, EK, AK, &complete),
+            Ok((COUNTER.to_lowercase(), apdu.to_lowercase()))
+        );
+        let larger_apdu = format!("C4{}", "00".repeat(239));
+        let larger = encrypt_glo_apdu(TITLE, "01234568", EK, AK, &larger_apdu).unwrap();
+        assert!(larger.starts_with("cc8201013001234568"));
+        assert_eq!(
+            decrypt_glo_apdu(TITLE, EK, AK, &larger),
+            Ok(("01234568".to_owned(), larger_apdu.to_lowercase()))
         );
     }
 }

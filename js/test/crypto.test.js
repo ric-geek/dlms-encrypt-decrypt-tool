@@ -2,7 +2,7 @@
 
 const assert = require("node:assert/strict");
 const test = require("node:test");
-const { encryptAPDU, decryptAPDU, authAPDU, verifyAuthAPDU } = require("../src/crypto");
+const { encryptAPDU, decryptAPDU, encryptGloAPDU, decryptGloAPDU, authAPDU, verifyAuthAPDU } = require("../src/crypto");
 
 const EK = "000102030405060708090A0B0C0D0E0F";
 const AK = "D0D1D2D3D4D5D6D7D8D9DADBDCDDDEDF";
@@ -58,4 +58,51 @@ test("Table 40: rejects a modified authentication tag", () => {
     const tampered = encrypted.slice(0, -1) + replacement;
 
     assert.throws(() => decryptAPDU(title, counter, EK, AK, tampered));
+});
+
+test("Green Book Table 40: complete glo-get-request", () => {
+    const title = "4D4D4D0000BC614E";
+    const counter = "01234567";
+    const apdu = "C0010000080000010000FF0200";
+    const complete = "C81E3001234567411312FF935A47566827C467BC7D825C3BE4A77C3FCC056B6B";
+    assert.equal(encryptGloAPDU(title, counter, EK, AK, apdu).toUpperCase(), complete);
+    assert.deepEqual(decryptGloAPDU(title, EK, AK, complete), {
+        frameCounter: counter,
+        apdu: apdu.toLowerCase(),
+    });
+});
+
+test("glo envelope rejects malformed fields and altered tag", () => {
+    const title = "4D4D4D0000BC614E";
+    const complete = "C81E3001234567411312FF935A47566827C467BC7D825C3BE4A77C3FCC056B6B";
+    for (const value of [
+        "C81D" + complete.slice(4),
+        "C880" + complete.slice(4),
+        "C8811E" + complete.slice(4),
+        "C81E20" + complete.slice(6),
+        "C91E" + complete.slice(4),
+        complete.slice(0, -2),
+        complete + "00",
+    ]) {
+        assert.throws(() => decryptGloAPDU(title, EK, AK, value));
+    }
+    assert.throws(() => decryptGloAPDU(title, EK, AK, complete.slice(0, -2) + "00"));
+    assert.throws(() => decryptGloAPDU(title, EK, AK, complete.slice(0, 12) + "66" + complete.slice(14)));
+    assert.throws(() => encryptGloAPDU(title, "01234567", EK, AK, "D001"), RangeError);
+});
+
+test("glo envelope encodes long A-XDR lengths", () => {
+    const title = "4D4D4D0000BC614E";
+    const apdu = "C0" + "00".repeat(127);
+    const complete = encryptGloAPDU(title, "01234567", EK, AK, apdu);
+    assert.ok(complete.startsWith("c881913001234567"));
+    assert.deepEqual(decryptGloAPDU(title, EK, AK, complete), {
+        frameCounter: "01234567", apdu: apdu.toLowerCase(),
+    });
+    const largerApdu = "C4" + "00".repeat(239);
+    const larger = encryptGloAPDU(title, "01234568", EK, AK, largerApdu);
+    assert.ok(larger.startsWith("cc8201013001234568"));
+    assert.deepEqual(decryptGloAPDU(title, EK, AK, larger), {
+        frameCounter: "01234568", apdu: largerApdu.toLowerCase(),
+    });
 });

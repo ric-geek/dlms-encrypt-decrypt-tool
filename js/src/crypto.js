@@ -3,6 +3,11 @@
 const crypto = require("node:crypto");
 
 const TAG_LENGTH = 12;
+const GLO_TAGS = new Map([
+    [0xc0, 0xc8], [0xc1, 0xc9], [0xc2, 0xca], [0xc3, 0xcb],
+    [0xc4, 0xcc], [0xc5, 0xcd], [0xc7, 0xcf],
+]);
+const PLAIN_TAGS = new Map([...GLO_TAGS].map(([plain, ciphered]) => [ciphered, plain]));
 const SECURITY_HEADER = Object.freeze({
     auth: "10",
     data: "30",
@@ -138,6 +143,71 @@ function verifyAuthAPDU(systemTitle, frameCounter, encryptionKey, authentication
     }
 }
 
+function encodeAxdrLength(length) {
+    if (length < 0x80) return Buffer.from([length]);
+    if (length > 0xffffffff) throw new RangeError("ciphered APDU is too long");
+    let remaining = length;
+    const bytes = [];
+    while (remaining > 0) {
+        bytes.unshift(remaining & 0xff);
+        remaining = Math.floor(remaining / 256);
+    }
+    return Buffer.from([0x80 | bytes.length, ...bytes]);
+}
+
+function decodeAxdrLength(data) {
+    if (data.length < 2) throw new RangeError("ciphered APDU is missing its length");
+    const first = data[1];
+    if (first < 0x80) return { length: first, offset: 2 };
+    const count = first & 0x7f;
+    if (count === 0 || count > 4 || data.length < 2 + count) {
+        throw new RangeError("ciphered APDU has an invalid A-XDR length");
+    }
+    const length = data.readUIntBE(2, count);
+    if (length < 0x80 || data[2] === 0 || length <= 2 ** (8 * (count - 1)) - 1) {
+        throw new RangeError("ciphered APDU has a noncanonical A-XDR length");
+    }
+    return { length, offset: 2 + count };
+}
+
+function encryptGloAPDU(systemTitle, frameCounter, encryptionKey, authenticationKey, plaintext) {
+    const apdu = decodeHex(plaintext, "plaintext");
+    if (!apdu.length || !GLO_TAGS.has(apdu[0])) {
+        throw new RangeError("unsupported plaintext APDU tag for global ciphering");
+    }
+    const counter = decodeHex(frameCounter, "frameCounter", 4);
+    const encrypted = Buffer.from(encryptAPDU(
+        systemTitle, frameCounter, encryptionKey, authenticationKey, plaintext
+    ), "hex");
+    const body = Buffer.concat([Buffer.from([0x30]), counter, encrypted]);
+    return Buffer.concat([
+        Buffer.from([GLO_TAGS.get(apdu[0])]), encodeAxdrLength(body.length), body,
+    ]).toString("hex");
+}
+
+function decryptGloAPDU(systemTitle, encryptionKey, authenticationKey, cipheredApdu) {
+    const data = decodeHex(cipheredApdu, "cipheredApdu");
+    if (!data.length || !PLAIN_TAGS.has(data[0])) {
+        throw new RangeError("unsupported global ciphering APDU tag");
+    }
+    const { length, offset } = decodeAxdrLength(data);
+    if (length !== data.length - offset || length < 18) {
+        throw new RangeError("ciphered APDU has an invalid body length");
+    }
+    if (data[offset] !== 0x30) {
+        throw new RangeError("only security suite 0 authenticated encryption (0x30) is supported");
+    }
+    const frameCounter = data.subarray(offset + 1, offset + 5).toString("hex");
+    const apdu = decryptAPDU(
+        systemTitle, frameCounter, encryptionKey, authenticationKey,
+        data.subarray(offset + 5).toString("hex")
+    );
+    if (Buffer.from(apdu, "hex")[0] !== PLAIN_TAGS.get(data[0])) {
+        throw new RangeError("ciphered APDU tag does not match plaintext service");
+    }
+    return { frameCounter, apdu };
+}
+
 module.exports = {
     TAG_LENGTH,
     SECURITY_HEADER,
@@ -146,4 +216,6 @@ module.exports = {
     decryptAPDU,
     authAPDU,
     verifyAuthAPDU,
+    encryptGloAPDU,
+    decryptGloAPDU,
 };

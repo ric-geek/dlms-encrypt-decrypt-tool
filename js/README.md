@@ -30,6 +30,8 @@ All input values are hexadecimal. Results are printed as lowercase hexadecimal w
 dlmscli key
 dlmscli encrypt <system_title> <frame_counter> <encryption_key> <authentication_key> [apdu] [--infile <path>] [--outfile <path>]
 dlmscli decrypt <system_title> <frame_counter> <encryption_key> <authentication_key> [ciphertext_and_tag] [--infile <path>] [--outfile <path>]
+dlmscli encrypt-glo <system_title> <frame_counter> <encryption_key> <authentication_key> [apdu] [--infile <path>] [--outfile <path>]
+dlmscli decrypt-glo <system_title> <encryption_key> <authentication_key> [ciphered_apdu] [--infile <path>] [--outfile <path>]
 dlmscli auth <system_title> <frame_counter> <encryption_key> <authentication_key> <challenge> [--outfile <path>]
 dlmscli verify-auth <system_title> <frame_counter> <encryption_key> <authentication_key> <challenge> <tag>
 ```
@@ -38,9 +40,11 @@ dlmscli verify-auth <system_title> <frame_counter> <encryption_key> <authenticat
 
 `verify-auth` checks the received HLS-GMAC tag. It prints `valid` with exit code 0 or `invalid` with exit code 1. Malformed input prints an error to stderr and exits with code 1.
 
+`encrypt-glo` creates a complete service-specific glo APDU with security control `0x30`; `decrypt-glo` verifies it and prints the plaintext APDU. Supported plaintext service tags are `C0`–`C5` and `C7`, with glo tags `C8`–`CD` and `CF`. Supply the sender's system title separately. Applications must retain the returned frame counter and reject replayed messages.
+
 The system title must be 8 bytes, the frame counter 4 bytes, and each key 16 bytes. The challenge must contain 8–64 bytes.
 
-For `encrypt` and `decrypt`, use either the final positional input or `--infile`, not both. `--outfile` writes the hexadecimal result to a UTF-8 text file.
+For `encrypt`, `decrypt`, `encrypt-glo`, and `decrypt-glo`, use either the final positional input or `--infile`, not both. `--outfile` writes the hexadecimal result to a UTF-8 text file.
 
 ### Example: authenticated encryption
 
@@ -56,6 +60,8 @@ Expected output:
 411312ff935a47566827c467bc7d825c3be4a77c3fcc056b6b
 ```
 
+The complete glo-get-request from the same Table 40 is produced with `encrypt-glo` and equals `c81e3001234567411312ff935a47566827c467bc7d825c3be4a77c3fcc056b6b`.
+
 ## JavaScript API
 
 ```js
@@ -64,12 +70,16 @@ const {
   decryptAPDU,
   authAPDU,
   verifyAuthAPDU,
+  encryptGloAPDU,
+  decryptGloAPDU,
 } = require("dlms-crypto-tool");
 ```
 
-Each function accepts hexadecimal strings and returns lowercase hexadecimal. Invalid input throws an error; decryption also throws if authentication fails.
+Each function accepts hexadecimal strings. The encryption and tag generation functions return lowercase hexadecimal; `decryptGloAPDU` returns an object. Invalid input throws an error; decryption also throws if authentication fails.
 
 `verifyAuthAPDU` returns `true` for a valid tag and `false` for a well-formed invalid tag.
+
+`encryptGloAPDU` returns the complete ciphered APDU. `decryptGloAPDU(systemTitle, encryptionKey, authenticationKey, cipheredApdu)` returns `{ frameCounter, apdu }`. Both fields are lowercase hexadecimal strings.
 
 ## Tests
 
@@ -79,7 +89,7 @@ From the `js` directory:
 npm test
 ```
 
-The tests cover the authenticated encryption vector in Table 40, the client and server HLS-GMAC vectors in Table 43, and HLS-GMAC verification against modified inputs.
+The tests cover the raw and complete APDU vectors in Table 40, the client and server HLS-GMAC vectors in Table 43, malformed envelopes, and modified authentication inputs.
 
 ## License
 

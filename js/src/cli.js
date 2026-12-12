@@ -5,7 +5,7 @@ const crypto = require("node:crypto");
 const fs = require("node:fs");
 const { parseArgs } = require("node:util");
 const { version } = require("../package.json");
-const { encryptAPDU, decryptAPDU, authAPDU, verifyAuthAPDU } = require("./crypto");
+const { encryptAPDU, decryptAPDU, encryptGloAPDU, decryptGloAPDU, authAPDU, verifyAuthAPDU } = require("./crypto");
 
 function usage() {
     return [
@@ -13,6 +13,8 @@ function usage() {
         "  dlmscli key",
         "  dlmscli encrypt <system_title> <frame_counter> <encryption_key> <authentication_key> [apdu] [--infile <path>] [--outfile <path>]",
         "  dlmscli decrypt <system_title> <frame_counter> <encryption_key> <authentication_key> [ciphertext_and_tag] [--infile <path>] [--outfile <path>]",
+        "  dlmscli encrypt-glo <system_title> <frame_counter> <encryption_key> <authentication_key> [apdu] [--infile <path>] [--outfile <path>]",
+        "  dlmscli decrypt-glo <system_title> <encryption_key> <authentication_key> [ciphered_apdu] [--infile <path>] [--outfile <path>]",
         "  dlmscli auth <system_title> <frame_counter> <encryption_key> <authentication_key> <challenge> [--outfile <path>]",
         "  dlmscli verify-auth <system_title> <frame_counter> <encryption_key> <authentication_key> <challenge> <tag>",
     ].join("\n");
@@ -63,7 +65,7 @@ function main(argv = process.argv.slice(2)) {
                 throw new Error("key does not accept arguments or file options");
             }
             result = crypto.randomBytes(16).toString("hex");
-        } else if (command === "encrypt" || command === "decrypt") {
+        } else if (command === "encrypt" || command === "decrypt" || command === "encrypt-glo") {
             if (positionals.length < 4 || positionals.length > 5) {
                 throw new Error(`${command} requires four parameters and an APDU or --infile`);
             }
@@ -73,7 +75,15 @@ function main(argv = process.argv.slice(2)) {
 
             result = command === "encrypt"
                 ? encryptAPDU(title, counter, encryptionKey, authenticationKey, input)
-                : decryptAPDU(title, counter, encryptionKey, authenticationKey, input);
+                : command === "encrypt-glo"
+                    ? encryptGloAPDU(title, counter, encryptionKey, authenticationKey, input)
+                    : decryptAPDU(title, counter, encryptionKey, authenticationKey, input);
+        } else if (command === "decrypt-glo") {
+            if (positionals.length < 3 || positionals.length > 4) {
+                throw new Error("decrypt-glo requires three parameters and an APDU or --infile");
+            }
+            const [title, encryptionKey, authenticationKey, value] = positionals;
+            result = decryptGloAPDU(title, encryptionKey, authenticationKey, readInput(value, values.infile)).apdu;
         } else if (command === "auth") {
             if (positionals.length !== 5 || values.infile) {
                 throw new Error("auth requires four parameters and a challenge");
