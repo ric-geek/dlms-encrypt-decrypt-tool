@@ -24,6 +24,8 @@ dlmscli encrypt <system_title> <frame_counter> <encryption_key> <authentication_
 dlmscli decrypt <system_title> <frame_counter> <encryption_key> <authentication_key> <ciphertext_and_tag>
 dlmscli encrypt-glo <system_title> <frame_counter> <encryption_key> <authentication_key> <apdu>
 dlmscli decrypt-glo <system_title> <encryption_key> <authentication_key> <ciphered_apdu>
+dlmscli authenticate-glo <system_title> <frame_counter> <encryption_key> <authentication_key> <apdu>
+dlmscli verify-glo <system_title> <encryption_key> <authentication_key> <authenticated_apdu>
 dlmscli auth <system_title> <frame_counter> <encryption_key> <authentication_key> <challenge>
 dlmscli verify-auth <system_title> <frame_counter> <encryption_key> <authentication_key> <challenge> <tag>
 ```
@@ -33,6 +35,8 @@ dlmscli verify-auth <system_title> <frame_counter> <encryption_key> <authenticat
 `verify-auth` checks a 12-byte HLS-GMAC tag. It prints `valid` with exit code 0 or `invalid` with exit code 1. Malformed input also exits with code 1 and prints an error to stderr.
 
 `encrypt-glo` wraps a logical-name service APDU in a complete service-specific global ciphering APDU using security control `0x30`. `decrypt-glo` verifies the authentication tag and prints the plaintext APDU. The supported plaintext service tags are `C0`–`C5` and `C7`; corresponding glo tags are `C8`–`CD` and `CF`. The sender's 8-byte system title must be supplied separately because this envelope does not carry it. The library returns the embedded frame counter to the caller; applications must persist and check received counters to reject replayed messages.
+
+`authenticate-glo` creates the same envelope with security control `0x10`: the APDU remains in plaintext and is covered by a 12-byte authentication tag. `verify-glo` checks the tag and prints the authenticated APDU. It rejects `0x30` envelopes; use `decrypt-glo` for those.
 
 ### Example: authenticated encryption
 
@@ -54,16 +58,22 @@ For the complete glo-get-request in the same Table 40, replace `encrypt` with `e
 c81e3001234567411312ff935a47566827c467bc7d825c3be4a77c3fcc056b6b
 ```
 
+With `authenticate-glo`, the Table 40 authentication-only output is:
+
+```text
+c81e1001234567c0010000080000010000ff020006725d910f9221d263877516
+```
+
 ### File input and output
 
-`encrypt`, `decrypt`, `encrypt-glo`, and `decrypt-glo` accept `--infile` instead of the final positional input and support `--outfile`. `auth` also supports `--outfile`. Files contain plain hexadecimal text.
+`encrypt`, `decrypt`, `encrypt-glo`, `decrypt-glo`, `authenticate-glo`, and `verify-glo` accept `--infile` instead of the final positional input and support `--outfile`. `auth` also supports `--outfile`. Files contain plain hexadecimal text.
 
 ## Python API
 
 ```python
 from dlms_crypto_tool.crypto import (
     encrypt_apdu, decrypt_apdu, auth_apdu, verify_auth_apdu,
-    encrypt_glo_apdu, decrypt_glo_apdu,
+    encrypt_glo_apdu, decrypt_glo_apdu, authenticate_glo_apdu, verify_glo_apdu,
 )
 ```
 
@@ -72,6 +82,8 @@ The functions accept hexadecimal strings. Encryption and tag generation return l
 `verify_auth_apdu` returns `True` for a valid tag and `False` for a well-formed invalid tag.
 
 `encrypt_glo_apdu` returns the complete ciphered APDU as lowercase hexadecimal. `decrypt_glo_apdu(system_title, encryption_key, authentication_key, ciphered_apdu)` returns `(frame_counter, plaintext_apdu)`, both lowercase hexadecimal. Invalid envelopes raise `ValueError`; an invalid authentication tag raises `InvalidTag`.
+
+`authenticate_glo_apdu` returns a complete authentication-only APDU. `verify_glo_apdu(system_title, encryption_key, authentication_key, authenticated_apdu)` returns `(frame_counter, apdu)` after tag verification, or raises `InvalidTag` for a modified message.
 
 ## Security
 

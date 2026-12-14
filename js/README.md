@@ -32,6 +32,8 @@ dlmscli encrypt <system_title> <frame_counter> <encryption_key> <authentication_
 dlmscli decrypt <system_title> <frame_counter> <encryption_key> <authentication_key> [ciphertext_and_tag] [--infile <path>] [--outfile <path>]
 dlmscli encrypt-glo <system_title> <frame_counter> <encryption_key> <authentication_key> [apdu] [--infile <path>] [--outfile <path>]
 dlmscli decrypt-glo <system_title> <encryption_key> <authentication_key> [ciphered_apdu] [--infile <path>] [--outfile <path>]
+dlmscli authenticate-glo <system_title> <frame_counter> <encryption_key> <authentication_key> [apdu] [--infile <path>] [--outfile <path>]
+dlmscli verify-glo <system_title> <encryption_key> <authentication_key> [authenticated_apdu] [--infile <path>] [--outfile <path>]
 dlmscli auth <system_title> <frame_counter> <encryption_key> <authentication_key> <challenge> [--outfile <path>]
 dlmscli verify-auth <system_title> <frame_counter> <encryption_key> <authentication_key> <challenge> <tag>
 ```
@@ -42,9 +44,11 @@ dlmscli verify-auth <system_title> <frame_counter> <encryption_key> <authenticat
 
 `encrypt-glo` creates a complete service-specific glo APDU with security control `0x30`; `decrypt-glo` verifies it and prints the plaintext APDU. Supported plaintext service tags are `C0`–`C5` and `C7`, with glo tags `C8`–`CD` and `CF`. Supply the sender's system title separately. Applications must retain the returned frame counter and reject replayed messages.
 
+`authenticate-glo` uses security control `0x10`. It leaves the APDU readable and appends a 12-byte authentication tag. `verify-glo` checks that tag and prints the authenticated APDU. Use `decrypt-glo` for `0x30` envelopes.
+
 The system title must be 8 bytes, the frame counter 4 bytes, and each key 16 bytes. The challenge must contain 8–64 bytes.
 
-For `encrypt`, `decrypt`, `encrypt-glo`, and `decrypt-glo`, use either the final positional input or `--infile`, not both. `--outfile` writes the hexadecimal result to a UTF-8 text file.
+For `encrypt`, `decrypt`, `encrypt-glo`, `decrypt-glo`, `authenticate-glo`, and `verify-glo`, use either the final positional input or `--infile`, not both. `--outfile` writes the hexadecimal result to a UTF-8 text file.
 
 ### Example: authenticated encryption
 
@@ -62,6 +66,8 @@ Expected output:
 
 The complete glo-get-request from the same Table 40 is produced with `encrypt-glo` and equals `c81e3001234567411312ff935a47566827c467bc7d825c3be4a77c3fcc056b6b`.
 
+The authentication-only glo-get-request is produced with `authenticate-glo` and equals `c81e1001234567c0010000080000010000ff020006725d910f9221d263877516`.
+
 ## JavaScript API
 
 ```js
@@ -72,6 +78,8 @@ const {
   verifyAuthAPDU,
   encryptGloAPDU,
   decryptGloAPDU,
+  authenticateGloAPDU,
+  verifyGloAPDU,
 } = require("dlms-crypto-tool");
 ```
 
@@ -80,6 +88,8 @@ Each function accepts hexadecimal strings. The encryption and tag generation fun
 `verifyAuthAPDU` returns `true` for a valid tag and `false` for a well-formed invalid tag.
 
 `encryptGloAPDU` returns the complete ciphered APDU. `decryptGloAPDU(systemTitle, encryptionKey, authenticationKey, cipheredApdu)` returns `{ frameCounter, apdu }`. Both fields are lowercase hexadecimal strings.
+
+`authenticateGloAPDU` returns a complete authentication-only APDU. `verifyGloAPDU(systemTitle, encryptionKey, authenticationKey, authenticatedApdu)` returns `{ frameCounter, apdu }` after verifying its tag and throws if authentication fails.
 
 ## Tests
 

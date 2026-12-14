@@ -1,5 +1,5 @@
 import unittest
-from dlms_crypto_tool.crypto import auth_apdu, decrypt_apdu, decrypt_glo_apdu, encrypt_apdu, encrypt_glo_apdu, verify_auth_apdu
+from dlms_crypto_tool.crypto import auth_apdu, authenticate_glo_apdu, decrypt_apdu, decrypt_glo_apdu, encrypt_apdu, encrypt_glo_apdu, verify_auth_apdu, verify_glo_apdu
 from cryptography.exceptions import InvalidTag
 
 
@@ -110,6 +110,43 @@ class GreenBookVectors(unittest.TestCase):
         larger = encrypt_glo_apdu(title, "01234568", self.EK, self.AK, larger_apdu)
         self.assertTrue(larger.startswith("cc8201013001234568"))
         self.assertEqual(decrypt_glo_apdu(title, self.EK, self.AK, larger), ("01234568", larger_apdu.lower()))
+
+    def test_table_40_authentication_only_complete_glo_get_request(self):
+        title = "4D4D4D0000BC614E"
+        counter = "01234567"
+        apdu = "C0010000080000010000FF0200"
+        complete = "C81E1001234567C0010000080000010000FF020006725D910F9221D263877516"
+        self.assertEqual(authenticate_glo_apdu(title, counter, self.EK, self.AK, apdu).upper(), complete)
+        self.assertEqual(verify_glo_apdu(title, self.EK, self.AK, complete), (counter, apdu.lower()))
+        with self.assertRaises(ValueError):
+            decrypt_glo_apdu(title, self.EK, self.AK, complete)
+
+    def test_authentication_only_glo_rejects_tampering(self):
+        title = "4D4D4D0000BC614E"
+        complete = "C81E1001234567C0010000080000010000FF020006725D910F9221D263877516"
+        malformed = [
+            "C81D" + complete[4:], "C880" + complete[4:],
+            "C8811E" + complete[4:], "C81E30" + complete[6:],
+            "C91E" + complete[4:], complete[:-2], complete + "00",
+        ]
+        for value in malformed:
+            with self.subTest(value=value), self.assertRaises(ValueError):
+                verify_glo_apdu(title, self.EK, self.AK, value)
+        for value in [complete[:16] + "02" + complete[18:], complete[:-2] + "00", complete[:12] + "66" + complete[14:]]:
+            with self.subTest(value=value), self.assertRaises(InvalidTag):
+                verify_glo_apdu(title, self.EK, self.AK, value)
+        with self.assertRaises(ValueError):
+            authenticate_glo_apdu(title, "01234567", self.EK, self.AK, "D001")
+
+    def test_authentication_only_glo_long_axdr_lengths(self):
+        title = "4D4D4D0000BC614E"
+        for counter, apdu, prefix in [
+            ("01234567", "C0" + "00" * 127, "c881911001234567"),
+            ("01234568", "C4" + "00" * 239, "cc8201011001234568"),
+        ]:
+            complete = authenticate_glo_apdu(title, counter, self.EK, self.AK, apdu)
+            self.assertTrue(complete.startswith(prefix))
+            self.assertEqual(verify_glo_apdu(title, self.EK, self.AK, complete), (counter, apdu.lower()))
 
 
 if __name__ == "__main__":

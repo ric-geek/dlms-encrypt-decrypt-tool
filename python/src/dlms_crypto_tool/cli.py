@@ -6,7 +6,7 @@ import sys
 from pathlib import Path
 
 from cryptography.exceptions import InvalidTag
-from dlms_crypto_tool.crypto import auth_apdu, decrypt_apdu, decrypt_glo_apdu, encrypt_apdu, encrypt_glo_apdu, verify_auth_apdu
+from dlms_crypto_tool.crypto import auth_apdu, authenticate_glo_apdu, decrypt_apdu, decrypt_glo_apdu, encrypt_apdu, encrypt_glo_apdu, verify_auth_apdu, verify_glo_apdu
 
 def _add_crypto_arguments(command: argparse.ArgumentParser) -> None:
 
@@ -38,7 +38,7 @@ def main(argv: list[str] | None = None) -> int:
 
     commands.add_parser("key", help="Generate a random AES-128 key")
 
-    for name in ("encrypt", "decrypt", "encrypt-glo"):
+    for name in ("encrypt", "decrypt", "encrypt-glo", "authenticate-glo"):
 
         command = commands.add_parser(name)
 
@@ -47,13 +47,14 @@ def main(argv: list[str] | None = None) -> int:
         command.add_argument("--infile", type=Path)
         command.add_argument("--outfile", type=Path)
 
-    decrypt_glo = commands.add_parser("decrypt-glo", help="Verify and decrypt a complete glo APDU")
-    decrypt_glo.add_argument("system_title")
-    decrypt_glo.add_argument("encryption_key")
-    decrypt_glo.add_argument("authentication_key")
-    decrypt_glo.add_argument("apdu", nargs="?")
-    decrypt_glo.add_argument("--infile", type=Path)
-    decrypt_glo.add_argument("--outfile", type=Path)
+    for name in ("decrypt-glo", "verify-glo"):
+        command = commands.add_parser(name)
+        command.add_argument("system_title")
+        command.add_argument("encryption_key")
+        command.add_argument("authentication_key")
+        command.add_argument("apdu", nargs="?")
+        command.add_argument("--infile", type=Path)
+        command.add_argument("--outfile", type=Path)
 
     auth = commands.add_parser("auth", help="Compute an HLS-GMAC tag")
 
@@ -78,11 +79,12 @@ def main(argv: list[str] | None = None) -> int:
 
             result = secrets.token_hex(16)
 
-        elif args.command in ("encrypt", "encrypt-glo"):
+        elif args.command in ("encrypt", "encrypt-glo", "authenticate-glo"):
 
             apdu = _read_input(args.apdu, args.infile)
 
-            operation = encrypt_glo_apdu if args.command == "encrypt-glo" else encrypt_apdu
+            operation = {"encrypt": encrypt_apdu, "encrypt-glo": encrypt_glo_apdu,
+                         "authenticate-glo": authenticate_glo_apdu}[args.command]
             result = operation(args.system_title, args.frame_counter, args.encryption_key, args.authentication_key, apdu)
 
         elif args.command == "decrypt":
@@ -91,11 +93,12 @@ def main(argv: list[str] | None = None) -> int:
 
             result = decrypt_apdu(args.system_title, args.frame_counter, args.encryption_key, args.authentication_key, encrypted)
 
-        elif args.command == "decrypt-glo":
+        elif args.command in ("decrypt-glo", "verify-glo"):
 
             encrypted = _read_input(args.apdu, args.infile)
 
-            _, result = decrypt_glo_apdu(args.system_title, args.encryption_key, args.authentication_key, encrypted)
+            operation = decrypt_glo_apdu if args.command == "decrypt-glo" else verify_glo_apdu
+            _, result = operation(args.system_title, args.encryption_key, args.authentication_key, encrypted)
 
         elif args.command == "verify-auth":
 

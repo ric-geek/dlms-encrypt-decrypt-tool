@@ -345,6 +345,96 @@ pub fn decrypt_glo_apdu(
     Ok((counter, plaintext))
 }
 
+/// Authenticates a suite 0 service-specific glo APDU without encrypting it.
+pub fn authenticate_glo_apdu(
+    system_title: &str,
+    frame_counter: &str,
+    encryption_key: &str,
+    authentication_key: &str,
+    plaintext: &str,
+) -> Result<String, CryptoError> {
+    let apdu = decode(plaintext, "plaintext")?;
+    let tag = apdu
+        .first()
+        .and_then(|byte| glo_tag(*byte))
+        .ok_or(CryptoError::InvalidApdu(
+            "unsupported plaintext service tag",
+        ))?;
+    let (nonce, key, auth_key) = parameters(
+        system_title,
+        frame_counter,
+        encryption_key,
+        authentication_key,
+    )?;
+    let cipher = Aes128Gcm12::new_from_slice(&key).expect("validated AES-128 key");
+    let mut empty = [];
+    let auth_tag = cipher
+        .encrypt_inout_detached(
+            &Nonce::<U12>::from(nonce),
+            &aad(0x10, &auth_key, &apdu),
+            empty.as_mut_slice().into(),
+        )
+        .map_err(|_| CryptoError::AuthenticationFailed)?;
+    let body_length = 1 + 4 + apdu.len() + auth_tag.len();
+    let length = encode_axdr_length(body_length)?;
+    let mut result = Vec::with_capacity(1 + length.len() + body_length);
+    result.push(tag);
+    result.extend_from_slice(&length);
+    result.push(0x10);
+    result.extend_from_slice(&nonce[8..]);
+    result.extend_from_slice(&apdu);
+    result.extend_from_slice(&auth_tag);
+    Ok(hex::encode(result))
+}
+
+/// Verifies an authentication-only glo APDU and returns (frame_counter, APDU).
+pub fn verify_glo_apdu(
+    system_title: &str,
+    encryption_key: &str,
+    authentication_key: &str,
+    authenticated_apdu: &str,
+) -> Result<(String, String), CryptoError> {
+    let data = decode(authenticated_apdu, "authenticated_apdu")?;
+    let expected_tag =
+        data.first()
+            .and_then(|byte| plain_tag(*byte))
+            .ok_or(CryptoError::InvalidApdu(
+                "unsupported global ciphering service tag",
+            ))?;
+    let (length, offset) = decode_axdr_length(&data)?;
+    if length != data.len() - offset || length < 18 {
+        return Err(CryptoError::InvalidApdu("invalid body length"));
+    }
+    if data[offset] != 0x10 {
+        return Err(CryptoError::InvalidApdu(
+            "only suite 0 authentication-only (0x10) is supported",
+        ));
+    }
+    let counter = hex::encode(&data[offset + 1..offset + 5]);
+    let apdu_end = data.len() - 12;
+    let apdu = &data[offset + 5..apdu_end];
+    let auth_tag =
+        Tag::<U12>::try_from(&data[apdu_end..]).expect("validated 12-byte authentication tag");
+    let (nonce, key, auth_key) =
+        parameters(system_title, &counter, encryption_key, authentication_key)?;
+    let cipher = Aes128Gcm12::new_from_slice(&key).expect("validated AES-128 key");
+    let mut empty = [];
+    cipher
+        .decrypt_inout_detached(
+            &Nonce::<U12>::from(nonce),
+            &aad(0x10, &auth_key, apdu),
+            empty.as_mut_slice().into(),
+            &auth_tag,
+        )
+        .map_err(|_| CryptoError::AuthenticationFailed)?;
+    if apdu.first() != Some(&expected_tag) {
+        return Err(CryptoError::InvalidApdu(
+            "ciphered tag does not match plaintext service",
+        ));
+    }
+    Ok((counter, hex::encode(apdu)))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -508,6 +598,64 @@ mod tests {
         assert!(larger.starts_with("cc8201013001234568"));
         assert_eq!(
             decrypt_glo_apdu(TITLE, EK, AK, &larger),
+            Ok(("01234568".to_owned(), larger_apdu.to_lowercase()))
+        );
+    }
+
+    #[test]
+    fn green_book_table_40_authentication_only_glo_get_request() {
+        const COMPLETE: &str = "C81E1001234567C0010000080000010000FF020006725D910F9221D263877516";
+        assert_eq!(
+            authenticate_glo_apdu(TITLE, COUNTER, EK, AK, APDU).unwrap(),
+            COMPLETE.to_lowercase()
+        );
+        assert_eq!(
+            verify_glo_apdu(TITLE, EK, AK, COMPLETE),
+            Ok((COUNTER.to_lowercase(), APDU.to_lowercase()))
+        );
+        assert!(decrypt_glo_apdu(TITLE, EK, AK, COMPLETE).is_err());
+    }
+
+    #[test]
+    fn authentication_only_glo_rejects_tampering_and_malformed_envelopes() {
+        const COMPLETE: &str = "C81E1001234567C0010000080000010000FF020006725D910F9221D263877516";
+        for value in [
+            format!("C81D{}", &COMPLETE[4..]),
+            format!("C880{}", &COMPLETE[4..]),
+            format!("C8811E{}", &COMPLETE[4..]),
+            format!("C81E30{}", &COMPLETE[6..]),
+            format!("C91E{}", &COMPLETE[4..]),
+            COMPLETE[..COMPLETE.len() - 2].to_owned(),
+            format!("{COMPLETE}00"),
+        ] {
+            assert!(verify_glo_apdu(TITLE, EK, AK, &value).is_err());
+        }
+        let changed_apdu = format!("{}02{}", &COMPLETE[..16], &COMPLETE[18..]);
+        let changed_tag = format!("{}00", &COMPLETE[..COMPLETE.len() - 2]);
+        let changed_counter = format!("{}66{}", &COMPLETE[..12], &COMPLETE[14..]);
+        for value in [changed_apdu, changed_tag, changed_counter] {
+            assert_eq!(
+                verify_glo_apdu(TITLE, EK, AK, &value),
+                Err(CryptoError::AuthenticationFailed)
+            );
+        }
+        assert!(authenticate_glo_apdu(TITLE, COUNTER, EK, AK, "D001").is_err());
+    }
+
+    #[test]
+    fn authentication_only_glo_encodes_long_axdr_lengths() {
+        let apdu = format!("C0{}", "00".repeat(127));
+        let complete = authenticate_glo_apdu(TITLE, COUNTER, EK, AK, &apdu).unwrap();
+        assert!(complete.starts_with("c881911001234567"));
+        assert_eq!(
+            verify_glo_apdu(TITLE, EK, AK, &complete),
+            Ok((COUNTER.to_lowercase(), apdu.to_lowercase()))
+        );
+        let larger_apdu = format!("C4{}", "00".repeat(239));
+        let larger = authenticate_glo_apdu(TITLE, "01234568", EK, AK, &larger_apdu).unwrap();
+        assert!(larger.starts_with("cc8201011001234568"));
+        assert_eq!(
+            verify_glo_apdu(TITLE, EK, AK, &larger),
             Ok(("01234568".to_owned(), larger_apdu.to_lowercase()))
         );
     }

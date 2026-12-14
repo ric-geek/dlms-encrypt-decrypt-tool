@@ -2,7 +2,7 @@
 
 const assert = require("node:assert/strict");
 const test = require("node:test");
-const { encryptAPDU, decryptAPDU, encryptGloAPDU, decryptGloAPDU, authAPDU, verifyAuthAPDU } = require("../src/crypto");
+const { encryptAPDU, decryptAPDU, encryptGloAPDU, decryptGloAPDU, authenticateGloAPDU, verifyGloAPDU, authAPDU, verifyAuthAPDU } = require("../src/crypto");
 
 const EK = "000102030405060708090A0B0C0D0E0F";
 const AK = "D0D1D2D3D4D5D6D7D8D9DADBDCDDDEDF";
@@ -105,4 +105,41 @@ test("glo envelope encodes long A-XDR lengths", () => {
     assert.deepEqual(decryptGloAPDU(title, EK, AK, larger), {
         frameCounter: "01234568", apdu: largerApdu.toLowerCase(),
     });
+});
+
+test("Green Book Table 40: authentication-only complete glo-get-request", () => {
+    const title = "4D4D4D0000BC614E";
+    const counter = "01234567";
+    const apdu = "C0010000080000010000FF0200";
+    const complete = "C81E1001234567C0010000080000010000FF020006725D910F9221D263877516";
+    assert.equal(authenticateGloAPDU(title, counter, EK, AK, apdu).toUpperCase(), complete);
+    assert.deepEqual(verifyGloAPDU(title, EK, AK, complete), { frameCounter: counter, apdu: apdu.toLowerCase() });
+    assert.throws(() => decryptGloAPDU(title, EK, AK, complete));
+});
+
+test("authentication-only glo rejects tampering and malformed envelopes", () => {
+    const title = "4D4D4D0000BC614E";
+    const complete = "C81E1001234567C0010000080000010000FF020006725D910F9221D263877516";
+    for (const value of [
+        "C81D" + complete.slice(4), "C880" + complete.slice(4),
+        "C8811E" + complete.slice(4), "C81E30" + complete.slice(6),
+        "C91E" + complete.slice(4), complete.slice(0, -2), complete + "00",
+        complete.slice(0, 16) + "02" + complete.slice(18),
+        complete.slice(0, -2) + "00", complete.slice(0, 12) + "66" + complete.slice(14),
+    ]) {
+        assert.throws(() => verifyGloAPDU(title, EK, AK, value));
+    }
+    assert.throws(() => authenticateGloAPDU(title, "01234567", EK, AK, "D001"), RangeError);
+});
+
+test("authentication-only glo encodes long A-XDR lengths", () => {
+    const title = "4D4D4D0000BC614E";
+    for (const [counter, apdu, prefix] of [
+        ["01234567", "C0" + "00".repeat(127), "c881911001234567"],
+        ["01234568", "C4" + "00".repeat(239), "cc8201011001234568"],
+    ]) {
+        const complete = authenticateGloAPDU(title, counter, EK, AK, apdu);
+        assert.ok(complete.startsWith(prefix));
+        assert.deepEqual(verifyGloAPDU(title, EK, AK, complete), { frameCounter: counter, apdu: apdu.toLowerCase() });
+    }
 });

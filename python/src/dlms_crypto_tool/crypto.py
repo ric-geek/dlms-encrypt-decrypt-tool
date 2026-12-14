@@ -169,3 +169,42 @@ def decrypt_glo_apdu(system_title: str, encryption_key: str, authentication_key:
     if bytes.fromhex(plaintext)[0] != PLAIN_TAGS[data[0]]:
         raise ValueError("ciphered APDU tag does not match plaintext service")
     return counter, plaintext
+
+
+def authenticate_glo_apdu(system_title: str, frame_counter: str, encryption_key: str, authentication_key: str, plaintext: str) -> str:
+    """Encode a suite 0 authentication-only service-specific glo APDU."""
+    iv, key, auth_key = _parameters(system_title, frame_counter, encryption_key, authentication_key)
+    apdu = _decode_hex(plaintext, "plaintext")
+    if not apdu or apdu[0] not in GLO_TAGS:
+        raise ValueError("unsupported plaintext APDU tag for global ciphering")
+
+    encryptor = Cipher(algorithms.AES(key), modes.GCM(iv)).encryptor()
+    encryptor.authenticate_additional_data(b"\x10" + auth_key + apdu)
+    encryptor.finalize()
+
+    body = b"\x10" + iv[8:] + apdu + encryptor.tag[:TAG_LENGTH]
+    return (bytes([GLO_TAGS[apdu[0]]]) + _encode_axdr_length(len(body)) + body).hex()
+
+
+def verify_glo_apdu(system_title: str, encryption_key: str, authentication_key: str, authenticated_apdu: str) -> tuple[str, str]:
+    """Verify an authentication-only glo APDU and return (frame_counter, plaintext)."""
+    data = _decode_hex(authenticated_apdu, "authenticated_apdu")
+    if not data or data[0] not in PLAIN_TAGS:
+        raise ValueError("unsupported global ciphering APDU tag")
+    length, offset = _decode_axdr_length(data)
+    if length != len(data) - offset or length < 18:
+        raise ValueError("authenticated APDU has an invalid body length")
+    if data[offset] != 0x10:
+        raise ValueError("only security suite 0 authentication-only (0x10) is supported")
+
+    counter = data[offset + 1:offset + 5].hex()
+    apdu = data[offset + 5:-TAG_LENGTH]
+    tag = data[-TAG_LENGTH:]
+    iv, key, auth_key = _parameters(system_title, counter, encryption_key, authentication_key)
+    decryptor = Cipher(algorithms.AES(key), modes.GCM(iv, tag, min_tag_length=TAG_LENGTH)).decryptor()
+    decryptor.authenticate_additional_data(b"\x10" + auth_key + apdu)
+    decryptor.finalize()
+
+    if apdu[0] != PLAIN_TAGS[data[0]]:
+        raise ValueError("authenticated APDU tag does not match plaintext service")
+    return counter, apdu.hex()

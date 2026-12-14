@@ -32,6 +32,10 @@ jobs:
           test "$result" = "c81e3001234567411312ff935a47566827c467bc7d825c3be4a77c3fcc056b6b"
           result=$(dlmscli decrypt-glo 4D4D4D0000BC614E 000102030405060708090A0B0C0D0E0F D0D1D2D3D4D5D6D7D8D9DADBDCDDDEDF C81E3001234567411312FF935A47566827C467BC7D825C3BE4A77C3FCC056B6B)
           test "$result" = "c0010000080000010000ff0200"
+          result=$(dlmscli authenticate-glo 4D4D4D0000BC614E 01234567 000102030405060708090A0B0C0D0E0F D0D1D2D3D4D5D6D7D8D9DADBDCDDDEDF C0010000080000010000FF0200)
+          test "$result" = "c81e1001234567c0010000080000010000ff020006725d910f9221d263877516"
+          result=$(dlmscli verify-glo 4D4D4D0000BC614E 000102030405060708090A0B0C0D0E0F D0D1D2D3D4D5D6D7D8D9DADBDCDDDEDF C81E1001234567C0010000080000010000FF020006725D910F9221D263877516)
+          test "$result" = "c0010000080000010000ff0200"
       - name: Build wheel and source archive
         working-directory: python
         run: uv build --out-dir ../dist/python
@@ -60,6 +64,10 @@ jobs:
           result=$(node src/cli.js encrypt-glo 4D4D4D0000BC614E 01234567 000102030405060708090A0B0C0D0E0F D0D1D2D3D4D5D6D7D8D9DADBDCDDDEDF C0010000080000010000FF0200)
           test "$result" = "c81e3001234567411312ff935a47566827c467bc7d825c3be4a77c3fcc056b6b"
           result=$(node src/cli.js decrypt-glo 4D4D4D0000BC614E 000102030405060708090A0B0C0D0E0F D0D1D2D3D4D5D6D7D8D9DADBDCDDDEDF C81E3001234567411312FF935A47566827C467BC7D825C3BE4A77C3FCC056B6B)
+          test "$result" = "c0010000080000010000ff0200"
+          result=$(node src/cli.js authenticate-glo 4D4D4D0000BC614E 01234567 000102030405060708090A0B0C0D0E0F D0D1D2D3D4D5D6D7D8D9DADBDCDDDEDF C0010000080000010000FF0200)
+          test "$result" = "c81e1001234567c0010000080000010000ff020006725d910f9221d263877516"
+          result=$(node src/cli.js verify-glo 4D4D4D0000BC614E 000102030405060708090A0B0C0D0E0F D0D1D2D3D4D5D6D7D8D9DADBDCDDDEDF C81E1001234567C0010000080000010000FF020006725D910F9221D263877516)
           test "$result" = "c0010000080000010000ff0200"
       - name: Build npm package
         working-directory: js
@@ -119,6 +127,10 @@ jobs:
           test "$result" = "c81e3001234567411312ff935a47566827c467bc7d825c3be4a77c3fcc056b6b"
           result=$(cargo +1.100.1 run --quiet --release --locked --bin dlmscli -- decrypt-glo 4D4D4D0000BC614E 000102030405060708090A0B0C0D0E0F D0D1D2D3D4D5D6D7D8D9DADBDCDDDEDF C81E3001234567411312FF935A47566827C467BC7D825C3BE4A77C3FCC056B6B)
           test "$result" = "c0010000080000010000ff0200"
+          result=$(cargo +1.100.1 run --quiet --release --locked --bin dlmscli -- authenticate-glo 4D4D4D0000BC614E 01234567 000102030405060708090A0B0C0D0E0F D0D1D2D3D4D5D6D7D8D9DADBDCDDDEDF C0010000080000010000FF0200)
+          test "$result" = "c81e1001234567c0010000080000010000ff020006725d910f9221d263877516"
+          result=$(cargo +1.100.1 run --quiet --release --locked --bin dlmscli -- verify-glo 4D4D4D0000BC614E 000102030405060708090A0B0C0D0E0F D0D1D2D3D4D5D6D7D8D9DADBDCDDDEDF C81E1001234567C0010000080000010000FF020006725D910F9221D263877516)
+          test "$result" = "c0010000080000010000ff0200"
       - name: Package Rust CLI and license notices
         run: |
           python - <<'PY'
@@ -161,7 +173,7 @@ jobs:
               summary.append(f"{name}: {package['license']}")
           (stage / "THIRD-PARTY-NOTICES.txt").write_text("\n".join(summary) + "\n", encoding="utf-8")
 
-          archive = dist / f"dlms-crypto-tool-rust-0.3.0-{os.environ['DLMS_RUST_ASSET']}"
+          archive = dist / f"dlms-crypto-tool-rust-0.4.0-{os.environ['DLMS_RUST_ASSET']}"
           files = sorted(path for path in stage.rglob("*") if path.is_file())
           if os.environ["RUNNER_OS"] == "Windows":
               with zipfile.ZipFile(archive, "w", zipfile.ZIP_DEFLATED, strict_timestamps=False) as output:
@@ -175,7 +187,7 @@ jobs:
       - uses: actions/upload-artifact@v4
         with:
           name: rust-${{ matrix.os }}-release
-          path: dist/rust/dlms-crypto-tool-rust-0.3.0-${{ matrix.asset }}
+          path: dist/rust/dlms-crypto-tool-rust-0.4.0-${{ matrix.asset }}
           if-no-files-found: error
           retention-days: 3
       - name: Build crate archive
@@ -183,12 +195,12 @@ jobs:
         run: |
           cargo +1.100.1 package --locked
           mkdir -p ../dist/rust
-          cp target/package/dlms-crypto-tool-0.3.0.crate ../dist/rust/
+          cp target/package/dlms-crypto-tool-0.4.0.crate ../dist/rust/
       - uses: actions/upload-artifact@v4
         if: runner.os == 'Linux'
         with:
           name: rust-crate-release
-          path: dist/rust/dlms-crypto-tool-0.3.0.crate
+          path: dist/rust/dlms-crypto-tool-0.4.0.crate
           if-no-files-found: error
           retention-days: 3
 

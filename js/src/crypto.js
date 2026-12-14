@@ -208,6 +208,57 @@ function decryptGloAPDU(systemTitle, encryptionKey, authenticationKey, cipheredA
     return { frameCounter, apdu };
 }
 
+function authenticateGloAPDU(systemTitle, frameCounter, encryptionKey, authenticationKey, plaintext) {
+    const { iv, key, authKey } = parameters(
+        systemTitle, frameCounter, encryptionKey, authenticationKey
+    );
+    const apdu = decodeHex(plaintext, "plaintext");
+    if (!apdu.length || !GLO_TAGS.has(apdu[0])) {
+        throw new RangeError("unsupported plaintext APDU tag for global ciphering");
+    }
+    const cipher = crypto.createCipheriv("aes-128-gcm", key, iv, {
+        authTagLength: TAG_LENGTH,
+    });
+    cipher.setAAD(Buffer.concat([Buffer.from(SECURITY_HEADER.auth, "hex"), authKey, apdu]));
+    cipher.final();
+    const body = Buffer.concat([
+        Buffer.from([0x10]), iv.subarray(8), apdu, cipher.getAuthTag(),
+    ]);
+    return Buffer.concat([
+        Buffer.from([GLO_TAGS.get(apdu[0])]), encodeAxdrLength(body.length), body,
+    ]).toString("hex");
+}
+
+function verifyGloAPDU(systemTitle, encryptionKey, authenticationKey, authenticatedApdu) {
+    const data = decodeHex(authenticatedApdu, "authenticatedApdu");
+    if (!data.length || !PLAIN_TAGS.has(data[0])) {
+        throw new RangeError("unsupported global ciphering APDU tag");
+    }
+    const { length, offset } = decodeAxdrLength(data);
+    if (length !== data.length - offset || length < 18) {
+        throw new RangeError("authenticated APDU has an invalid body length");
+    }
+    if (data[offset] !== 0x10) {
+        throw new RangeError("only security suite 0 authentication-only (0x10) is supported");
+    }
+    const frameCounter = data.subarray(offset + 1, offset + 5).toString("hex");
+    const apdu = data.subarray(offset + 5, data.length - TAG_LENGTH);
+    const tag = data.subarray(data.length - TAG_LENGTH);
+    const { iv, key, authKey } = parameters(
+        systemTitle, frameCounter, encryptionKey, authenticationKey
+    );
+    const decipher = crypto.createDecipheriv("aes-128-gcm", key, iv, {
+        authTagLength: TAG_LENGTH,
+    });
+    decipher.setAAD(Buffer.concat([Buffer.from(SECURITY_HEADER.auth, "hex"), authKey, apdu]));
+    decipher.setAuthTag(tag);
+    decipher.final();
+    if (apdu[0] !== PLAIN_TAGS.get(data[0])) {
+        throw new RangeError("authenticated APDU tag does not match plaintext service");
+    }
+    return { frameCounter, apdu: apdu.toString("hex") };
+}
+
 module.exports = {
     TAG_LENGTH,
     SECURITY_HEADER,
@@ -218,4 +269,6 @@ module.exports = {
     verifyAuthAPDU,
     encryptGloAPDU,
     decryptGloAPDU,
+    authenticateGloAPDU,
+    verifyGloAPDU,
 };
