@@ -230,7 +230,7 @@ jobs:
           cat > release-notes.md <<EOF
           DLMS Crypto Tool $GITHUB_REF_NAME supports Python, Node.js, and Rust.
 
-          This release adds complete service-specific glo APDU encoding and decoding for security suite 0 authenticated encryption. The existing HLS-GMAC and raw cryptographic APIs remain available. The implementations are tested with the corrected Green Book, Eighth Edition, Table 40 and Table 43 vectors, including the complete glo-get-request from Table 40.
+          This release adds authentication-only (security control 0x10) service-specific glo APDUs to the Python, Node.js, and Rust libraries and CLIs. The APDU remains readable and is protected by a 12-byte authentication tag. Authenticated encryption (0x30), HLS-GMAC, and the raw cryptographic APIs remain available. The implementations are tested with the corrected Green Book, Eighth Edition, Table 40 and Table 43 vectors, including both complete glo-get-requests from Table 40.
 
           Assets include Python wheel and source archive, npm package archive, Rust crate archive, and Rust CLI archives for Windows and Linux. See each language directory's README for installation and usage.
           EOF
