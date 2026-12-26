@@ -22,9 +22,9 @@ dlmscli key
 dlmscli encrypt <system_title> <frame_counter> <encryption_key> <authentication_key> [apdu] [--infile <path>] [--outfile <path>]
 dlmscli decrypt <system_title> <frame_counter> <encryption_key> <authentication_key> [ciphertext_and_tag] [--infile <path>] [--outfile <path>]
 dlmscli encrypt-glo <system_title> <frame_counter> <encryption_key> <authentication_key> [apdu] [--infile <path>] [--outfile <path>]
-dlmscli decrypt-glo <system_title> <encryption_key> <authentication_key> [ciphered_apdu] [--infile <path>] [--outfile <path>]
+dlmscli decrypt-glo <system_title> <encryption_key> <authentication_key> [ciphered_apdu] [--infile <path>] [--outfile <path>] [--last-counter <hex>]
 dlmscli authenticate-glo <system_title> <frame_counter> <encryption_key> <authentication_key> [apdu] [--infile <path>] [--outfile <path>]
-dlmscli verify-glo <system_title> <encryption_key> <authentication_key> [authenticated_apdu] [--infile <path>] [--outfile <path>]
+dlmscli verify-glo <system_title> <encryption_key> <authentication_key> [authenticated_apdu] [--infile <path>] [--outfile <path>] [--last-counter <hex>]
 dlmscli auth <system_title> <frame_counter> <encryption_key> <authentication_key> <challenge> [--outfile <path>]
 dlmscli verify-auth <system_title> <frame_counter> <encryption_key> <authentication_key> <challenge> <tag>
 ```
@@ -36,6 +36,8 @@ dlmscli verify-auth <system_title> <frame_counter> <encryption_key> <authenticat
 `encrypt-glo` builds a complete service-specific global ciphering APDU for security suite 0 authenticated encryption (`0x30`). `decrypt-glo` verifies the tag and prints the plaintext APDU. Supported plaintext service tags are `C0`–`C5` and `C7`; their glo tags are `C8`–`CD` and `CF`. The sender's system title is supplied separately. Applications must store the returned frame counter and reject replayed messages.
 
 `authenticate-glo` builds an authentication-only (`0x10`) envelope. The APDU stays in plaintext and is covered by a 12-byte authentication tag. `verify-glo` verifies that tag and prints the APDU. Use `decrypt-glo` for `0x30` envelopes.
+
+On `decrypt-glo` and `verify-glo`, `--last-counter` takes the last accepted 4-byte hexadecimal counter. A message with counter `01234567` passes with `--last-counter 01234566` and fails with `--last-counter 01234567`. Keep the last accepted counter per sender and key across runs and update it after accepting a message; the CLI does not store it.
 
 The system title must be 8 bytes, the frame counter 4 bytes, and each key 16 bytes. The challenge must contain 8–64 bytes. For encryption and decryption, supply either the final positional input or `--infile`.
 
@@ -61,7 +63,7 @@ For the authentication-only variant, use `authenticate-glo`. Expected output is 
 
 ## Library API
 
-The crate exports `generate_key`, `encrypt_apdu`, `decrypt_apdu`, `auth_apdu`, `verify_auth_apdu`, `encrypt_glo_apdu`, `decrypt_glo_apdu`, `authenticate_glo_apdu`, `verify_glo_apdu`, and `CryptoError`. Functions accept hexadecimal strings. Both `decrypt_glo_apdu` and `verify_glo_apdu` return `Result<(String, String), CryptoError>` containing the frame counter and APDU. HLS-GMAC verification returns `Result<bool, CryptoError>`; generation operations return `Result<String, CryptoError>`.
+The crate exports `generate_key`, `encrypt_apdu`, `decrypt_apdu`, `auth_apdu`, `verify_auth_apdu`, `encrypt_glo_apdu`, `decrypt_glo_apdu`, `authenticate_glo_apdu`, `verify_glo_apdu`, `decrypt_glo_apdu_with_last_counter`, `verify_glo_apdu_with_last_counter`, and `CryptoError`. Functions accept hexadecimal strings. The receiving functions return `Result<(String, String), CryptoError>` containing the frame counter and APDU. The new functions take the last accepted counter as a final 4-byte hexadecimal argument and return `CryptoError::InvalidApdu` for an equal or older authenticated counter. Existing functions retain their previous behavior. HLS-GMAC verification returns `Result<bool, CryptoError>`; generation operations return `Result<String, CryptoError>`.
 
 The tests cover the raw and complete APDU vectors in Table 40, both client and server vectors from Table 43, HLS-GMAC verification, malformed envelopes, and altered authentication tags.
 

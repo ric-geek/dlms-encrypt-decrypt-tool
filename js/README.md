@@ -31,9 +31,9 @@ dlmscli key
 dlmscli encrypt <system_title> <frame_counter> <encryption_key> <authentication_key> [apdu] [--infile <path>] [--outfile <path>]
 dlmscli decrypt <system_title> <frame_counter> <encryption_key> <authentication_key> [ciphertext_and_tag] [--infile <path>] [--outfile <path>]
 dlmscli encrypt-glo <system_title> <frame_counter> <encryption_key> <authentication_key> [apdu] [--infile <path>] [--outfile <path>]
-dlmscli decrypt-glo <system_title> <encryption_key> <authentication_key> [ciphered_apdu] [--infile <path>] [--outfile <path>]
+dlmscli decrypt-glo <system_title> <encryption_key> <authentication_key> [ciphered_apdu] [--infile <path>] [--outfile <path>] [--last-counter <hex>]
 dlmscli authenticate-glo <system_title> <frame_counter> <encryption_key> <authentication_key> [apdu] [--infile <path>] [--outfile <path>]
-dlmscli verify-glo <system_title> <encryption_key> <authentication_key> [authenticated_apdu] [--infile <path>] [--outfile <path>]
+dlmscli verify-glo <system_title> <encryption_key> <authentication_key> [authenticated_apdu] [--infile <path>] [--outfile <path>] [--last-counter <hex>]
 dlmscli auth <system_title> <frame_counter> <encryption_key> <authentication_key> <challenge> [--outfile <path>]
 dlmscli verify-auth <system_title> <frame_counter> <encryption_key> <authentication_key> <challenge> <tag>
 ```
@@ -45,6 +45,8 @@ dlmscli verify-auth <system_title> <frame_counter> <encryption_key> <authenticat
 `encrypt-glo` creates a complete service-specific glo APDU with security control `0x30`; `decrypt-glo` verifies it and prints the plaintext APDU. Supported plaintext service tags are `C0`–`C5` and `C7`, with glo tags `C8`–`CD` and `CF`. Supply the sender's system title separately. Applications must retain the returned frame counter and reject replayed messages.
 
 `authenticate-glo` uses security control `0x10`. It leaves the APDU readable and appends a 12-byte authentication tag. `verify-glo` checks that tag and prints the authenticated APDU. Use `decrypt-glo` for `0x30` envelopes.
+
+On `decrypt-glo` and `verify-glo`, `--last-counter` takes the last accepted 4-byte hexadecimal counter. An authenticated message with counter `01234567` passes with `--last-counter 01234566` and fails with `--last-counter 01234567`. Keep the last accepted counter per sender and key across runs and update it after accepting a message; the CLI does not store it.
 
 The system title must be 8 bytes, the frame counter 4 bytes, and each key 16 bytes. The challenge must contain 8–64 bytes.
 
@@ -90,6 +92,8 @@ Each function accepts hexadecimal strings. The encryption and tag generation fun
 `encryptGloAPDU` returns the complete ciphered APDU. `decryptGloAPDU(systemTitle, encryptionKey, authenticationKey, cipheredApdu)` returns `{ frameCounter, apdu }`. Both fields are lowercase hexadecimal strings.
 
 `authenticateGloAPDU` returns a complete authentication-only APDU. `verifyGloAPDU(systemTitle, encryptionKey, authenticationKey, authenticatedApdu)` returns `{ frameCounter, apdu }` after verifying its tag and throws if authentication fails.
+
+Both receiving functions accept an optional final `lastCounter` argument (4-byte hexadecimal). After tag verification they throw `RangeError` if the received counter does not exceed it. Calls without this argument retain their previous behavior.
 
 ## Tests
 

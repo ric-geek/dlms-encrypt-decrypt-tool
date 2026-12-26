@@ -148,6 +148,26 @@ class GreenBookVectors(unittest.TestCase):
             self.assertTrue(complete.startswith(prefix))
             self.assertEqual(verify_glo_apdu(title, self.EK, self.AK, complete), (counter, apdu.lower()))
 
+    def test_glo_rejects_replayed_or_out_of_order_counters(self):
+        title = "4D4D4D0000BC614E"
+        counter = "01234567"
+        apdu = "C0010000080000010000FF0200"
+        for create, receive in [
+            (encrypt_glo_apdu, decrypt_glo_apdu),
+            (authenticate_glo_apdu, verify_glo_apdu),
+        ]:
+            complete = create(title, counter, self.EK, self.AK, apdu)
+            with self.subTest(operation=receive.__name__):
+                self.assertEqual(receive(title, self.EK, self.AK, complete, "01234566"), (counter, apdu.lower()))
+                for last in (counter, "01234568"):
+                    with self.assertRaisesRegex(ValueError, "frame counter must exceed last_counter"):
+                        receive(title, self.EK, self.AK, complete, last)
+                for last in ("012345", "not-hex"):
+                    with self.assertRaises(ValueError):
+                        receive(title, self.EK, self.AK, complete, last)
+                with self.assertRaises(InvalidTag):
+                    receive(title, self.EK, self.AK, complete[:-2] + "00", counter)
+
 
 if __name__ == "__main__":
 

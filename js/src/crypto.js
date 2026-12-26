@@ -185,7 +185,16 @@ function encryptGloAPDU(systemTitle, frameCounter, encryptionKey, authentication
     ]).toString("hex");
 }
 
-function decryptGloAPDU(systemTitle, encryptionKey, authenticationKey, cipheredApdu) {
+function checkLastCounter(frameCounter, lastCounter) {
+    if (lastCounter !== undefined) {
+        const previous = decodeHex(lastCounter, "lastCounter", 4);
+        if (Buffer.compare(Buffer.from(frameCounter, "hex"), previous) <= 0) {
+            throw new RangeError("frame counter must exceed lastCounter");
+        }
+    }
+}
+
+function decryptGloAPDU(systemTitle, encryptionKey, authenticationKey, cipheredApdu, lastCounter) {
     const data = decodeHex(cipheredApdu, "cipheredApdu");
     if (!data.length || !PLAIN_TAGS.has(data[0])) {
         throw new RangeError("unsupported global ciphering APDU tag");
@@ -205,6 +214,7 @@ function decryptGloAPDU(systemTitle, encryptionKey, authenticationKey, cipheredA
     if (Buffer.from(apdu, "hex")[0] !== PLAIN_TAGS.get(data[0])) {
         throw new RangeError("ciphered APDU tag does not match plaintext service");
     }
+    checkLastCounter(frameCounter, lastCounter);
     return { frameCounter, apdu };
 }
 
@@ -229,7 +239,7 @@ function authenticateGloAPDU(systemTitle, frameCounter, encryptionKey, authentic
     ]).toString("hex");
 }
 
-function verifyGloAPDU(systemTitle, encryptionKey, authenticationKey, authenticatedApdu) {
+function verifyGloAPDU(systemTitle, encryptionKey, authenticationKey, authenticatedApdu, lastCounter) {
     const data = decodeHex(authenticatedApdu, "authenticatedApdu");
     if (!data.length || !PLAIN_TAGS.has(data[0])) {
         throw new RangeError("unsupported global ciphering APDU tag");
@@ -256,6 +266,7 @@ function verifyGloAPDU(systemTitle, encryptionKey, authenticationKey, authentica
     if (apdu[0] !== PLAIN_TAGS.get(data[0])) {
         throw new RangeError("authenticated APDU tag does not match plaintext service");
     }
+    checkLastCounter(frameCounter, lastCounter);
     return { frameCounter, apdu: apdu.toString("hex") };
 }
 

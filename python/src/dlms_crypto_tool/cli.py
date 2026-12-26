@@ -55,6 +55,7 @@ def main(argv: list[str] | None = None) -> int:
         command.add_argument("apdu", nargs="?")
         command.add_argument("--infile", type=Path)
         command.add_argument("--outfile", type=Path)
+        command.add_argument("--last-counter")
 
     auth = commands.add_parser("auth", help="Compute an HLS-GMAC tag")
 
@@ -98,7 +99,7 @@ def main(argv: list[str] | None = None) -> int:
             encrypted = _read_input(args.apdu, args.infile)
 
             operation = decrypt_glo_apdu if args.command == "decrypt-glo" else verify_glo_apdu
-            _, result = operation(args.system_title, args.encryption_key, args.authentication_key, encrypted)
+            _, result = operation(args.system_title, args.encryption_key, args.authentication_key, encrypted, args.last_counter)
 
         elif args.command == "verify-auth":
 

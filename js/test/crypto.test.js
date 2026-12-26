@@ -143,3 +143,25 @@ test("authentication-only glo encodes long A-XDR lengths", () => {
         assert.deepEqual(verifyGloAPDU(title, EK, AK, complete), { frameCounter: counter, apdu: apdu.toLowerCase() });
     }
 });
+
+test("glo receivers reject replayed and out-of-order frame counters", () => {
+    const title = "4D4D4D0000BC614E";
+    const counter = "01234567";
+    const apdu = "C0010000080000010000FF0200";
+    for (const [create, receive] of [
+        [encryptGloAPDU, decryptGloAPDU],
+        [authenticateGloAPDU, verifyGloAPDU],
+    ]) {
+        const complete = create(title, counter, EK, AK, apdu);
+        assert.deepEqual(receive(title, EK, AK, complete, "01234566"), {
+            frameCounter: counter, apdu: apdu.toLowerCase(),
+        });
+        for (const last of [counter, "01234568"]) {
+            assert.throws(() => receive(title, EK, AK, complete, last), /frame counter must exceed lastCounter/);
+        }
+        for (const last of ["012345", "not-hex"]) {
+            assert.throws(() => receive(title, EK, AK, complete, last));
+        }
+        assert.throws(() => receive(title, EK, AK, complete.slice(0, -2) + "00", counter));
+    }
+});

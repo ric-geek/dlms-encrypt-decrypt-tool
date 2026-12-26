@@ -14,9 +14,9 @@ function usage() {
         "  dlmscli encrypt <system_title> <frame_counter> <encryption_key> <authentication_key> [apdu] [--infile <path>] [--outfile <path>]",
         "  dlmscli decrypt <system_title> <frame_counter> <encryption_key> <authentication_key> [ciphertext_and_tag] [--infile <path>] [--outfile <path>]",
         "  dlmscli encrypt-glo <system_title> <frame_counter> <encryption_key> <authentication_key> [apdu] [--infile <path>] [--outfile <path>]",
-        "  dlmscli decrypt-glo <system_title> <encryption_key> <authentication_key> [ciphered_apdu] [--infile <path>] [--outfile <path>]",
+        "  dlmscli decrypt-glo <system_title> <encryption_key> <authentication_key> [ciphered_apdu] [--infile <path>] [--outfile <path>] [--last-counter <hex>]",
         "  dlmscli authenticate-glo <system_title> <frame_counter> <encryption_key> <authentication_key> [apdu] [--infile <path>] [--outfile <path>]",
-        "  dlmscli verify-glo <system_title> <encryption_key> <authentication_key> [authenticated_apdu] [--infile <path>] [--outfile <path>]",
+        "  dlmscli verify-glo <system_title> <encryption_key> <authentication_key> [authenticated_apdu] [--infile <path>] [--outfile <path>] [--last-counter <hex>]",
         "  dlmscli auth <system_title> <frame_counter> <encryption_key> <authentication_key> <challenge> [--outfile <path>]",
         "  dlmscli verify-auth <system_title> <frame_counter> <encryption_key> <authentication_key> <challenge> <tag>",
     ].join("\n");
@@ -55,12 +55,17 @@ function main(argv = process.argv.slice(2)) {
             options: {
                 infile: { type: "string" },
                 outfile: { type: "string" },
+                "last-counter": { type: "string" },
             },
             allowPositionals: true,
             strict: true,
         });
 
         let result;
+
+        if (values["last-counter"] !== undefined && command !== "decrypt-glo" && command !== "verify-glo") {
+            throw new Error("--last-counter is only supported by decrypt-glo and verify-glo");
+        }
 
         if (command === "key") {
             if (positionals.length !== 0 || values.infile || values.outfile) {
@@ -88,7 +93,7 @@ function main(argv = process.argv.slice(2)) {
             }
             const [title, encryptionKey, authenticationKey, value] = positionals;
             const operation = command === "decrypt-glo" ? decryptGloAPDU : verifyGloAPDU;
-            result = operation(title, encryptionKey, authenticationKey, readInput(value, values.infile)).apdu;
+            result = operation(title, encryptionKey, authenticationKey, readInput(value, values.infile), values["last-counter"]).apdu;
         } else if (command === "auth") {
             if (positionals.length !== 5 || values.infile) {
                 throw new Error("auth requires four parameters and a challenge");

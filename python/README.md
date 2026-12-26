@@ -23,9 +23,9 @@ dlmscli key
 dlmscli encrypt <system_title> <frame_counter> <encryption_key> <authentication_key> <apdu>
 dlmscli decrypt <system_title> <frame_counter> <encryption_key> <authentication_key> <ciphertext_and_tag>
 dlmscli encrypt-glo <system_title> <frame_counter> <encryption_key> <authentication_key> <apdu>
-dlmscli decrypt-glo <system_title> <encryption_key> <authentication_key> <ciphered_apdu>
+dlmscli decrypt-glo <system_title> <encryption_key> <authentication_key> <ciphered_apdu> [--last-counter <hex>]
 dlmscli authenticate-glo <system_title> <frame_counter> <encryption_key> <authentication_key> <apdu>
-dlmscli verify-glo <system_title> <encryption_key> <authentication_key> <authenticated_apdu>
+dlmscli verify-glo <system_title> <encryption_key> <authentication_key> <authenticated_apdu> [--last-counter <hex>]
 dlmscli auth <system_title> <frame_counter> <encryption_key> <authentication_key> <challenge>
 dlmscli verify-auth <system_title> <frame_counter> <encryption_key> <authentication_key> <challenge> <tag>
 ```
@@ -34,9 +34,11 @@ dlmscli verify-auth <system_title> <frame_counter> <encryption_key> <authenticat
 
 `verify-auth` checks a 12-byte HLS-GMAC tag. It prints `valid` with exit code 0 or `invalid` with exit code 1. Malformed input also exits with code 1 and prints an error to stderr.
 
-`encrypt-glo` wraps a logical-name service APDU in a complete service-specific global ciphering APDU using security control `0x30`. `decrypt-glo` verifies the authentication tag and prints the plaintext APDU. The supported plaintext service tags are `C0`–`C5` and `C7`; corresponding glo tags are `C8`–`CD` and `CF`. The sender's 8-byte system title must be supplied separately because this envelope does not carry it. The library returns the embedded frame counter to the caller; applications must persist and check received counters to reject replayed messages.
+`encrypt-glo` wraps a logical-name service APDU in a complete service-specific global ciphering APDU using security control `0x30`. `decrypt-glo` verifies the authentication tag and prints the plaintext APDU. The supported plaintext service tags are `C0`–`C5` and `C7`; corresponding glo tags are `C8`–`CD` and `CF`. The sender's 8-byte system title must be supplied separately because this envelope does not carry it.
 
 `authenticate-glo` creates the same envelope with security control `0x10`: the APDU remains in plaintext and is covered by a 12-byte authentication tag. `verify-glo` checks the tag and prints the authenticated APDU. It rejects `0x30` envelopes; use `decrypt-glo` for those.
+
+For `decrypt-glo` and `verify-glo`, pass `--last-counter` with the last accepted 4-byte hexadecimal counter to reject replayed or older messages. For example, a message with counter `01234567` passes with `--last-counter 01234566` and fails with `--last-counter 01234567`. The check runs after tag verification. Keep the last accepted counter per sender and key across runs and update it after accepting a message; the tool does not store it.
 
 ### Example: authenticated encryption
 
@@ -84,6 +86,8 @@ The functions accept hexadecimal strings. Encryption and tag generation return l
 `encrypt_glo_apdu` returns the complete ciphered APDU as lowercase hexadecimal. `decrypt_glo_apdu(system_title, encryption_key, authentication_key, ciphered_apdu)` returns `(frame_counter, plaintext_apdu)`, both lowercase hexadecimal. Invalid envelopes raise `ValueError`; an invalid authentication tag raises `InvalidTag`.
 
 `authenticate_glo_apdu` returns a complete authentication-only APDU. `verify_glo_apdu(system_title, encryption_key, authentication_key, authenticated_apdu)` returns `(frame_counter, apdu)` after tag verification, or raises `InvalidTag` for a modified message.
+
+Both receiving functions accept an optional final `last_counter` argument (4-byte hexadecimal). They raise `ValueError` if the authenticated counter does not exceed it. Existing calls without this argument still return the embedded counter without a replay check.
 
 ## Security
 

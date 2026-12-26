@@ -313,6 +313,52 @@ pub fn decrypt_glo_apdu(
     authentication_key: &str,
     ciphered_apdu: &str,
 ) -> Result<(String, String), CryptoError> {
+    decrypt_glo_apdu_inner(
+        system_title,
+        encryption_key,
+        authentication_key,
+        ciphered_apdu,
+        None,
+    )
+}
+
+/// Decrypts a glo APDU and rejects counters at or below `last_counter`.
+pub fn decrypt_glo_apdu_with_last_counter(
+    system_title: &str,
+    encryption_key: &str,
+    authentication_key: &str,
+    ciphered_apdu: &str,
+    last_counter: &str,
+) -> Result<(String, String), CryptoError> {
+    decrypt_glo_apdu_inner(
+        system_title,
+        encryption_key,
+        authentication_key,
+        ciphered_apdu,
+        Some(last_counter),
+    )
+}
+
+fn check_last_counter(counter: &str, last_counter: Option<&str>) -> Result<(), CryptoError> {
+    if let Some(last_counter) = last_counter {
+        let previous = decode_exact::<4>(last_counter, "last_counter", "exactly 4 bytes")?;
+        let current = decode_exact::<4>(counter, "frame_counter", "exactly 4 bytes")?;
+        if current <= previous {
+            return Err(CryptoError::InvalidApdu(
+                "frame counter must exceed last_counter",
+            ));
+        }
+    }
+    Ok(())
+}
+
+fn decrypt_glo_apdu_inner(
+    system_title: &str,
+    encryption_key: &str,
+    authentication_key: &str,
+    ciphered_apdu: &str,
+    last_counter: Option<&str>,
+) -> Result<(String, String), CryptoError> {
     let data = decode(ciphered_apdu, "ciphered_apdu")?;
     let expected_tag =
         data.first()
@@ -342,6 +388,7 @@ pub fn decrypt_glo_apdu(
             "ciphered tag does not match plaintext service",
         ));
     }
+    check_last_counter(&counter, last_counter)?;
     Ok((counter, plaintext))
 }
 
@@ -394,6 +441,39 @@ pub fn verify_glo_apdu(
     authentication_key: &str,
     authenticated_apdu: &str,
 ) -> Result<(String, String), CryptoError> {
+    verify_glo_apdu_inner(
+        system_title,
+        encryption_key,
+        authentication_key,
+        authenticated_apdu,
+        None,
+    )
+}
+
+/// Verifies an authentication-only glo APDU and rejects old counters.
+pub fn verify_glo_apdu_with_last_counter(
+    system_title: &str,
+    encryption_key: &str,
+    authentication_key: &str,
+    authenticated_apdu: &str,
+    last_counter: &str,
+) -> Result<(String, String), CryptoError> {
+    verify_glo_apdu_inner(
+        system_title,
+        encryption_key,
+        authentication_key,
+        authenticated_apdu,
+        Some(last_counter),
+    )
+}
+
+fn verify_glo_apdu_inner(
+    system_title: &str,
+    encryption_key: &str,
+    authentication_key: &str,
+    authenticated_apdu: &str,
+    last_counter: Option<&str>,
+) -> Result<(String, String), CryptoError> {
     let data = decode(authenticated_apdu, "authenticated_apdu")?;
     let expected_tag =
         data.first()
@@ -432,6 +512,7 @@ pub fn verify_glo_apdu(
             "ciphered tag does not match plaintext service",
         ));
     }
+    check_last_counter(&counter, last_counter)?;
     Ok((counter, hex::encode(apdu)))
 }
 
@@ -658,5 +739,51 @@ mod tests {
             verify_glo_apdu(TITLE, EK, AK, &larger),
             Ok(("01234568".to_owned(), larger_apdu.to_lowercase()))
         );
+    }
+
+    #[test]
+    fn glo_receivers_reject_replayed_and_out_of_order_counters() {
+        let cases = [
+            (
+                encrypt_glo_apdu(TITLE, COUNTER, EK, AK, APDU).unwrap(),
+                decrypt_glo_apdu_with_last_counter
+                    as fn(&str, &str, &str, &str, &str) -> Result<(String, String), CryptoError>,
+            ),
+            (
+                authenticate_glo_apdu(TITLE, COUNTER, EK, AK, APDU).unwrap(),
+                verify_glo_apdu_with_last_counter
+                    as fn(&str, &str, &str, &str, &str) -> Result<(String, String), CryptoError>,
+            ),
+        ];
+        for (complete, receive) in cases {
+            assert_eq!(
+                receive(TITLE, EK, AK, &complete, "01234566"),
+                Ok((COUNTER.to_lowercase(), APDU.to_lowercase()))
+            );
+            for last in [COUNTER, "01234568"] {
+                assert_eq!(
+                    receive(TITLE, EK, AK, &complete, last),
+                    Err(CryptoError::InvalidApdu(
+                        "frame counter must exceed last_counter"
+                    ))
+                );
+            }
+            assert!(matches!(
+                receive(TITLE, EK, AK, &complete, "012345"),
+                Err(CryptoError::InvalidLength {
+                    field: "last_counter",
+                    ..
+                })
+            ));
+            assert_eq!(
+                receive(TITLE, EK, AK, &complete, "not-hex"),
+                Err(CryptoError::InvalidHex("last_counter"))
+            );
+            let tampered = format!("{}00", &complete[..complete.len() - 2]);
+            assert_eq!(
+                receive(TITLE, EK, AK, &tampered, COUNTER),
+                Err(CryptoError::AuthenticationFailed)
+            );
+        }
     }
 }

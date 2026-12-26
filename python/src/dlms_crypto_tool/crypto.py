@@ -154,7 +154,14 @@ def encrypt_glo_apdu(system_title: str, frame_counter: str, encryption_key: str,
     return (bytes([GLO_TAGS[apdu[0]]]) + _encode_axdr_length(len(body)) + body).hex()
 
 
-def decrypt_glo_apdu(system_title: str, encryption_key: str, authentication_key: str, ciphered_apdu: str) -> tuple[str, str]:
+def _check_last_counter(counter: str, last_counter: str | None) -> None:
+    if last_counter is not None:
+        previous = _decode_hex(last_counter, "last_counter", 4)
+        if bytes.fromhex(counter) <= previous:
+            raise ValueError("frame counter must exceed last_counter")
+
+
+def decrypt_glo_apdu(system_title: str, encryption_key: str, authentication_key: str, ciphered_apdu: str, last_counter: str | None = None) -> tuple[str, str]:
     """Verify a service-specific glo APDU and return (frame_counter, plaintext)."""
     data = _decode_hex(ciphered_apdu, "ciphered_apdu")
     if not data or data[0] not in PLAIN_TAGS:
@@ -168,6 +175,7 @@ def decrypt_glo_apdu(system_title: str, encryption_key: str, authentication_key:
     plaintext = decrypt_apdu(system_title, counter, encryption_key, authentication_key, data[offset + 5:].hex())
     if bytes.fromhex(plaintext)[0] != PLAIN_TAGS[data[0]]:
         raise ValueError("ciphered APDU tag does not match plaintext service")
+    _check_last_counter(counter, last_counter)
     return counter, plaintext
 
 
@@ -186,7 +194,7 @@ def authenticate_glo_apdu(system_title: str, frame_counter: str, encryption_key:
     return (bytes([GLO_TAGS[apdu[0]]]) + _encode_axdr_length(len(body)) + body).hex()
 
 
-def verify_glo_apdu(system_title: str, encryption_key: str, authentication_key: str, authenticated_apdu: str) -> tuple[str, str]:
+def verify_glo_apdu(system_title: str, encryption_key: str, authentication_key: str, authenticated_apdu: str, last_counter: str | None = None) -> tuple[str, str]:
     """Verify an authentication-only glo APDU and return (frame_counter, plaintext)."""
     data = _decode_hex(authenticated_apdu, "authenticated_apdu")
     if not data or data[0] not in PLAIN_TAGS:
@@ -207,4 +215,5 @@ def verify_glo_apdu(system_title: str, encryption_key: str, authentication_key: 
 
     if apdu[0] != PLAIN_TAGS[data[0]]:
         raise ValueError("authenticated APDU tag does not match plaintext service")
+    _check_last_counter(counter, last_counter)
     return counter, apdu.hex()
