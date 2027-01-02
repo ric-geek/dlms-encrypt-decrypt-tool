@@ -20,12 +20,12 @@ All input values are hexadecimal. Output is hexadecimal without labels, so it ca
 
 ```text
 dlmscli key
-dlmscli encrypt <system_title> <frame_counter> <encryption_key> <authentication_key> <apdu>
-dlmscli decrypt <system_title> <frame_counter> <encryption_key> <authentication_key> <ciphertext_and_tag>
-dlmscli encrypt-glo <system_title> <frame_counter> <encryption_key> <authentication_key> <apdu>
-dlmscli decrypt-glo <system_title> <encryption_key> <authentication_key> <ciphered_apdu> [--last-counter <hex>]
-dlmscli authenticate-glo <system_title> <frame_counter> <encryption_key> <authentication_key> <apdu>
-dlmscli verify-glo <system_title> <encryption_key> <authentication_key> <authenticated_apdu> [--last-counter <hex>]
+dlmscli encrypt <system_title> <frame_counter> <encryption_key> <authentication_key> [apdu]
+dlmscli decrypt <system_title> <frame_counter> <encryption_key> <authentication_key> [ciphertext_and_tag]
+dlmscli encrypt-glo <system_title> <frame_counter> <encryption_key> <authentication_key> [apdu]
+dlmscli decrypt-glo <system_title> <encryption_key> <authentication_key> [ciphered_apdu] [--last-counter <hex>]
+dlmscli authenticate-glo <system_title> <frame_counter> <encryption_key> <authentication_key> [apdu]
+dlmscli verify-glo <system_title> <encryption_key> <authentication_key> [authenticated_apdu] [--last-counter <hex>]
 dlmscli auth <system_title> <frame_counter> <encryption_key> <authentication_key> <challenge>
 dlmscli verify-auth <system_title> <frame_counter> <encryption_key> <authentication_key> <challenge> <tag>
 ```
@@ -68,7 +68,14 @@ c81e1001234567c0010000080000010000ff020006725d910f9221d263877516
 
 ### File input and output
 
-`encrypt`, `decrypt`, `encrypt-glo`, `decrypt-glo`, `authenticate-glo`, and `verify-glo` accept `--infile` instead of the final positional input and support `--outfile`. `auth` also supports `--outfile`. Files contain plain hexadecimal text.
+`encrypt`, `decrypt`, `encrypt-glo`, `decrypt-glo`, `authenticate-glo`, and `verify-glo` accept `--infile` for hexadecimal text or `--infile-bin` for raw bytes instead of the final positional input. Use `--outfile` for hexadecimal text or `--outfile-bin` for raw bytes. Binary output has no newline. Choose exactly one input source and at most one output file. `auth` also supports text `--outfile`.
+
+For example, to wrap a binary APDU and recover it:
+
+```sh
+dlmscli encrypt-glo <system_title> <frame_counter> <encryption_key> <authentication_key> --infile-bin request.bin --outfile-bin request.glo.bin
+dlmscli decrypt-glo <system_title> <encryption_key> <authentication_key> --infile-bin request.glo.bin --outfile-bin recovered.bin
+```
 
 ## Python API
 

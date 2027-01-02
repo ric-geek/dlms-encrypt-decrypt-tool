@@ -15,20 +15,21 @@ def _add_crypto_arguments(command: argparse.ArgumentParser) -> None:
     command.add_argument("encryption_key")
     command.add_argument("authentication_key")
 
-def _read_input(value: str | None, infile: Path | None) -> str:
+def _read_input(value: str | None, infile: Path | None, infile_bin: Path | None) -> str:
+
+    if sum(source is not None for source in (value, infile, infile_bin)) != 1:
+
+        raise ValueError("provide exactly one of an APDU, --infile, or --infile-bin")
+
+    if infile_bin is not None:
+
+        return infile_bin.read_bytes().hex()
 
     if infile is not None:
 
-        if value is not None:
-
-            raise ValueError("provide either an APDU or --infile, not both")
-
         return infile.read_text(encoding="utf-8").strip()
 
-    if value is None:
-
-        raise ValueError("provide an APDU or --infile")
-
+    assert value is not None
     return value
 
 def main(argv: list[str] | None = None) -> int:
@@ -45,7 +46,9 @@ def main(argv: list[str] | None = None) -> int:
         _add_crypto_arguments(command)
         command.add_argument("apdu", nargs="?")
         command.add_argument("--infile", type=Path)
+        command.add_argument("--infile-bin", type=Path)
         command.add_argument("--outfile", type=Path)
+        command.add_argument("--outfile-bin", type=Path)
 
     for name in ("decrypt-glo", "verify-glo"):
         command = commands.add_parser(name)
@@ -54,7 +57,9 @@ def main(argv: list[str] | None = None) -> int:
         command.add_argument("authentication_key")
         command.add_argument("apdu", nargs="?")
         command.add_argument("--infile", type=Path)
+        command.add_argument("--infile-bin", type=Path)
         command.add_argument("--outfile", type=Path)
+        command.add_argument("--outfile-bin", type=Path)
         command.add_argument("--last-counter")
 
     auth = commands.add_parser("auth", help="Compute an HLS-GMAC tag")
@@ -82,7 +87,7 @@ def main(argv: list[str] | None = None) -> int:
 
         elif args.command in ("encrypt", "encrypt-glo", "authenticate-glo"):
 
-            apdu = _read_input(args.apdu, args.infile)
+            apdu = _read_input(args.apdu, args.infile, args.infile_bin)
 
             operation = {"encrypt": encrypt_apdu, "encrypt-glo": encrypt_glo_apdu,
                          "authenticate-glo": authenticate_glo_apdu}[args.command]
@@ -90,13 +95,13 @@ def main(argv: list[str] | None = None) -> int:
 
         elif args.command == "decrypt":
 
-            encrypted = _read_input(args.apdu, args.infile)
+            encrypted = _read_input(args.apdu, args.infile, args.infile_bin)
 
             result = decrypt_apdu(args.system_title, args.frame_counter, args.encryption_key, args.authentication_key, encrypted)
 
         elif args.command in ("decrypt-glo", "verify-glo"):
 
-            encrypted = _read_input(args.apdu, args.infile)
+            encrypted = _read_input(args.apdu, args.infile, args.infile_bin)
 
             operation = decrypt_glo_apdu if args.command == "decrypt-glo" else verify_glo_apdu
             _, result = operation(args.system_title, args.encryption_key, args.authentication_key, encrypted, args.last_counter)
@@ -113,7 +118,15 @@ def main(argv: list[str] | None = None) -> int:
 
             result = auth_apdu(args.system_title, args.frame_counter, args.encryption_key, args.authentication_key, args.challenge)
 
-        if getattr(args, "outfile", None):
+        if getattr(args, "outfile", None) is not None and getattr(args, "outfile_bin", None) is not None:
+
+            raise ValueError("provide either --outfile or --outfile-bin, not both")
+
+        if getattr(args, "outfile_bin", None) is not None:
+
+            args.outfile_bin.write_bytes(bytes.fromhex(result))
+
+        elif getattr(args, "outfile", None) is not None:
 
             args.outfile.write_text(result + "\n", encoding="utf-8")
 

@@ -6,17 +6,34 @@ use dlms_crypto_tool::{
 use std::{env, fs, process};
 
 fn usage() -> &'static str {
-    "Usage:\n  dlmscli key\n  dlmscli encrypt <system_title> <frame_counter> <encryption_key> <authentication_key> [apdu] [--infile <path>] [--outfile <path>]\n  dlmscli decrypt <system_title> <frame_counter> <encryption_key> <authentication_key> [ciphertext_and_tag] [--infile <path>] [--outfile <path>]\n  dlmscli encrypt-glo <system_title> <frame_counter> <encryption_key> <authentication_key> [apdu] [--infile <path>] [--outfile <path>]\n  dlmscli decrypt-glo <system_title> <encryption_key> <authentication_key> [ciphered_apdu] [--infile <path>] [--outfile <path>] [--last-counter <hex>]\n  dlmscli authenticate-glo <system_title> <frame_counter> <encryption_key> <authentication_key> [apdu] [--infile <path>] [--outfile <path>]\n  dlmscli verify-glo <system_title> <encryption_key> <authentication_key> [authenticated_apdu] [--infile <path>] [--outfile <path>] [--last-counter <hex>]\n  dlmscli auth <system_title> <frame_counter> <encryption_key> <authentication_key> <challenge> [--outfile <path>]\n  dlmscli verify-auth <system_title> <frame_counter> <encryption_key> <authentication_key> <challenge> <tag>"
+    concat!(
+        "Usage:\n",
+        "  dlmscli key\n",
+        "  dlmscli encrypt <system_title> <frame_counter> <encryption_key> <authentication_key> [apdu] [--infile <path> | --infile-bin <path>] [--outfile <path> | --outfile-bin <path>]\n",
+        "  dlmscli decrypt <system_title> <frame_counter> <encryption_key> <authentication_key> [ciphertext_and_tag] [--infile <path> | --infile-bin <path>] [--outfile <path> | --outfile-bin <path>]\n",
+        "  dlmscli encrypt-glo <system_title> <frame_counter> <encryption_key> <authentication_key> [apdu] [--infile <path> | --infile-bin <path>] [--outfile <path> | --outfile-bin <path>]\n",
+        "  dlmscli decrypt-glo <system_title> <encryption_key> <authentication_key> [ciphered_apdu] [--infile <path> | --infile-bin <path>] [--outfile <path> | --outfile-bin <path>] [--last-counter <hex>]\n",
+        "  dlmscli authenticate-glo <system_title> <frame_counter> <encryption_key> <authentication_key> [apdu] [--infile <path> | --infile-bin <path>] [--outfile <path> | --outfile-bin <path>]\n",
+        "  dlmscli verify-glo <system_title> <encryption_key> <authentication_key> [authenticated_apdu] [--infile <path> | --infile-bin <path>] [--outfile <path> | --outfile-bin <path>] [--last-counter <hex>]\n",
+        "  dlmscli auth <system_title> <frame_counter> <encryption_key> <authentication_key> <challenge> [--outfile <path>]\n",
+        "  dlmscli verify-auth <system_title> <frame_counter> <encryption_key> <authentication_key> <challenge> <tag>"
+    )
 }
 
-fn read_input(value: Option<&String>, infile: Option<&String>) -> Result<String, String> {
-    match (value, infile) {
-        (Some(_), Some(_)) => Err("provide either an APDU or --infile, not both".into()),
-        (None, None) => Err("provide an APDU or --infile".into()),
-        (Some(value), None) => Ok(value.clone()),
-        (None, Some(path)) => fs::read_to_string(path)
+fn read_input(
+    value: Option<&String>,
+    infile: Option<&String>,
+    infile_bin: Option<&String>,
+) -> Result<String, String> {
+    match (value, infile, infile_bin) {
+        (Some(value), None, None) => Ok(value.clone()),
+        (None, Some(path), None) => fs::read_to_string(path)
             .map(|content| content.trim().to_owned())
             .map_err(|error| format!("cannot read input file {path}: {error}")),
+        (None, None, Some(path)) => fs::read(path)
+            .map(hex::encode)
+            .map_err(|error| format!("cannot read binary input file {path}: {error}")),
+        _ => Err("provide exactly one of an APDU, --infile, or --infile-bin".into()),
     }
 }
 
@@ -37,7 +54,9 @@ fn run() -> Result<i32, String> {
 
     let mut positionals = Vec::new();
     let mut infile = None;
+    let mut infile_bin = None;
     let mut outfile = None;
+    let mut outfile_bin = None;
     let mut last_counter = None;
     let mut rest = rest.iter();
 
@@ -49,11 +68,23 @@ fn run() -> Result<i32, String> {
                 }
                 infile = Some(rest.next().ok_or("--infile requires a path")?);
             }
+            "--infile-bin" => {
+                if infile_bin.is_some() {
+                    return Err("--infile-bin specified more than once".into());
+                }
+                infile_bin = Some(rest.next().ok_or("--infile-bin requires a path")?);
+            }
             "--outfile" => {
                 if outfile.is_some() {
                     return Err("--outfile specified more than once".into());
                 }
                 outfile = Some(rest.next().ok_or("--outfile requires a path")?);
+            }
+            "--outfile-bin" => {
+                if outfile_bin.is_some() {
+                    return Err("--outfile-bin specified more than once".into());
+                }
+                outfile_bin = Some(rest.next().ok_or("--outfile-bin requires a path")?);
             }
             "--last-counter" => {
                 if last_counter.is_some() {
@@ -69,6 +100,16 @@ fn run() -> Result<i32, String> {
     if last_counter.is_some() && command != "decrypt-glo" && command != "verify-glo" {
         return Err("--last-counter is only supported by decrypt-glo and verify-glo".into());
     }
+    let apdu_command = matches!(
+        command.as_str(),
+        "encrypt" | "decrypt" | "encrypt-glo" | "decrypt-glo" | "authenticate-glo" | "verify-glo"
+    );
+    if (infile_bin.is_some() || outfile_bin.is_some()) && !apdu_command {
+        return Err("binary file options are only supported by APDU commands".into());
+    }
+    if outfile.is_some() && outfile_bin.is_some() {
+        return Err("provide either --outfile or --outfile-bin, not both".into());
+    }
 
     let result = match command.as_str() {
         "key" => {
@@ -83,7 +124,7 @@ fn run() -> Result<i32, String> {
                     "{command} requires four parameters and an APDU or --infile"
                 ));
             }
-            let input = read_input(positionals.get(4).copied(), infile)?;
+            let input = read_input(positionals.get(4).copied(), infile, infile_bin)?;
             let operation = match command.as_str() {
                 "encrypt" => encrypt_apdu,
                 "encrypt-glo" => encrypt_glo_apdu,
@@ -105,7 +146,7 @@ fn run() -> Result<i32, String> {
                     "{command} requires three parameters and an APDU or --infile"
                 ));
             }
-            let input = read_input(positionals.get(3).copied(), infile)?;
+            let input = read_input(positionals.get(3).copied(), infile, infile_bin)?;
             let result = match (command.as_str(), last_counter) {
                 ("verify-glo", Some(last)) => verify_glo_apdu_with_last_counter(
                     positionals[0],
@@ -162,7 +203,12 @@ fn run() -> Result<i32, String> {
         _ => return Err(format!("unknown command: {command}")),
     };
 
-    if let Some(path) = outfile {
+    if let Some(path) = outfile_bin {
+        let bytes =
+            hex::decode(&result).map_err(|error| format!("invalid binary output: {error}"))?;
+        fs::write(path, bytes)
+            .map_err(|error| format!("cannot write binary output file {path}: {error}"))?;
+    } else if let Some(path) = outfile {
         fs::write(path, format!("{result}\n"))
             .map_err(|error| format!("cannot write output file {path}: {error}"))?;
     } else {
